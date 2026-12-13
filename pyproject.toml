@@ -1,0 +1,34 @@
+[project]
+name = "nodoff"
+version = "1.0.0"
+description = "Asks if you are still watching Netflix, and shuts the PC down when you have fallen asleep."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+  "faster-whisper>=1.1.1",
+  "livekit>=1.0",
+  "numpy>=2.0",
+  "pillow>=11",
+  "PyAudioWPatch>=0.2.12.7",
+  "pystray>=0.19.5",
+]
+
+[project.optional-dependencies]
+gpu = [
+  "nvidia-cublas-cu12>=12.4",
+  "nvidia-cudnn-cu12>=9.1,<10",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+environments = ["sys_platform == 'win32'"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

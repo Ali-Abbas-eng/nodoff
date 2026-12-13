@@ -1,0 +1,280 @@
+"""Microphone capture with the show's own sound removed.
+
+Two streams are recorded: the microphone, and what the PC is playing (WASAPI loopback).
+WebRTC's echo canceller subtracts the second from the first, so an actor saying "yes" through
+the speakers is mostly gone. Both stay in memory for a few seconds and are never saved.
+"""
+
+import logging
+import re
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+import numpy as np
+import pyaudiowpatch as pa
+from faster_whisper.vad import VadOptions, get_speech_timestamps
+from livekit import rtc
+
+log = logging.getLogger(__name__)
+
+RATE = 16000
+FRAME = RATE // 100  # 10 ms
+KEEP = RATE * 12
+# A wireless headset that is switched off still delivers faint noise (level around 1 of 32768).
+# A working laptop microphone can be nearly as quiet, because its driver filters out silence.
+# So a faint signal only means "prefer another one", and just total silence means "broken".
+FAINT = 3.0
+BUILT_IN = re.compile(r"realtek|array|internal|built-?in|webcam|camera", re.I)
+NO_MICROPHONE = re.compile(r"stereo mix|virtual|cable|voicemeeter", re.I)
+
+
+@dataclass
+class Utterance:
+    mic: np.ndarray  # float32, 16 kHz, echo removed
+    playing: np.ndarray  # what the PC was playing at that moment
+
+
+def rank(name: str, wanted: str = "auto") -> int:
+    """Lower is better: the one asked for, then a headset or desk mic, then the laptop's own."""
+    if wanted != "auto" and wanted.lower() in name.lower():
+        return 0
+    if NO_MICROPHONE.search(name):
+        return 3
+    return 2 if BUILT_IN.search(name) else 1
+
+
+def quietest_choice(levels: dict[str, float]) -> str | None:
+    """Which of several faint microphones to trust: the laptop's own cannot be switched off."""
+    alive = [name for name, value in levels.items() if value > 0 and rank(name) < 3]
+    return max(alive, key=lambda name: (rank(name), levels[name]), default=None)
+
+
+class _Stream:
+    """One WASAPI input, delivered as 16 kHz mono 10 ms frames."""
+
+    def __init__(self, audio: pa.PyAudio, device: dict):
+        self.name = device["name"]
+        self.frames: deque[np.ndarray] = deque(maxlen=200)
+        self.last = time.monotonic()
+        self.level = 0.0
+        self.channels = int(device["maxInputChannels"])
+        rate = int(device["defaultSampleRate"])
+        self._resampler = None if rate == RATE else rtc.AudioResampler(rate, RATE)
+        self._rest = np.empty(0, np.int16)
+        self._stream = audio.open(
+            format=pa.paInt16, channels=self.channels, rate=rate, input=True,
+            input_device_index=device["index"], frames_per_buffer=rate // 100,
+            stream_callback=self._on_audio,
+        )  # fmt: skip
+        self._rate = rate
+
+    def _on_audio(self, data, _count, _time, _status):
+        try:
+            samples = np.frombuffer(data, np.int16).reshape(-1, self.channels)
+            mono = samples.mean(axis=1).astype(np.int16) if self.channels > 1 else samples[:, 0]
+            parts = [self._rest]
+            if self._resampler is None:
+                parts.append(mono)
+            else:
+                frame = rtc.AudioFrame(mono.tobytes(), self._rate, 1, len(mono))
+                parts += [np.frombuffer(f.data, np.int16) for f in self._resampler.push(frame)]
+            joined = np.concatenate(parts)
+            whole = len(joined) // FRAME * FRAME
+            for start in range(0, whole, FRAME):
+                self.frames.append(joined[start : start + FRAME].copy())
+            self._rest = joined[whole:].copy()
+            self.last = time.monotonic()
+        except Exception:  # an exception here would silently kill PortAudio's thread
+            log.exception("audio callback")
+        return None, pa.paContinue
+
+    def measure(self, seconds: float) -> float:
+        time.sleep(seconds)
+        frames = list(self.frames)
+        self.level = level(np.concatenate(frames)) if frames else 0.0
+        return self.level
+
+    def close(self) -> None:
+        try:
+            self._stream.close()
+        except OSError:
+            pass
+
+
+def level(samples: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(samples.astype(np.float32) ** 2))) if len(samples) else 0.0
+
+
+class EchoCanceller:
+    def __init__(self):
+        self._apm = rtc.AudioProcessingModule(
+            echo_cancellation=True, noise_suppression=True, high_pass_filter=True, auto_gain_control=True
+        )
+
+    def process(self, mic: np.ndarray, playing: np.ndarray) -> np.ndarray:
+        self._apm.process_reverse_stream(rtc.AudioFrame(bytearray(playing.tobytes()), RATE, 1, FRAME))
+        self._apm.set_stream_delay_ms(40)
+        frame = rtc.AudioFrame(bytearray(mic.tobytes()), RATE, 1, FRAME)
+        self._apm.process_stream(frame)
+        return np.frombuffer(frame.data, np.int16).copy()
+
+
+class Segmenter:
+    """Cuts a running recording into things that were said."""
+
+    OPTIONS = VadOptions(threshold=0.5, min_speech_duration_ms=120, min_silence_duration_ms=400, speech_pad_ms=200)
+    LONGEST = 7 * RATE
+
+    def __init__(self):
+        self.mic = np.zeros(0, np.int16)
+        self.playing = np.zeros(0, np.int16)
+        self.offset = 0  # absolute position of the first sample kept
+        self.done = 0  # absolute position up to which speech was handed on
+
+    def add(self, mic: np.ndarray, playing: np.ndarray) -> list[Utterance]:
+        self.mic = np.concatenate([self.mic, mic])
+        self.playing = np.concatenate([self.playing, playing])
+        if (extra := len(self.mic) - KEEP) > 0:
+            self.mic, self.playing = self.mic[extra:], self.playing[extra:]
+            self.offset += extra
+        start = max(0, self.done - self.offset)
+        window = self.mic[start:].astype(np.float32) / 32768
+        if len(window) < RATE // 4 or level(self.mic[start:]) < 4:
+            return []
+        found = []
+        for part in get_speech_timestamps(window, self.OPTIONS):
+            begin, end = start + part["start"], start + part["end"]
+            finished = len(self.mic) - end > RATE * 0.4
+            if not finished and end - begin < self.LONGEST:
+                break  # still talking
+            wide = slice(max(0, begin - RATE // 2), end + RATE // 2)
+            found.append(Utterance(
+                self.mic[begin:end].astype(np.float32) / 32768,
+                self.playing[wide].astype(np.float32) / 32768,
+            ))  # fmt: skip
+            self.done = self.offset + end
+        return found
+
+
+class Listener:
+    """Keeps the best working microphone open while on duty."""
+
+    def __init__(self, on_utterance, wanted=lambda: "auto"):
+        self.on_utterance = on_utterance
+        self.wanted = wanted
+        self.active = False
+        self.microphone = ""
+        self._healthy = False
+        self._heard_at = 0.0
+        self._refresh = threading.Event()
+        self._wake = threading.Event()
+        threading.Thread(target=self._run, daemon=True, name="listener").start()
+
+    @property
+    def ok(self) -> bool:
+        return self.active and self._healthy and time.monotonic() - self._heard_at < 3
+
+    def start(self) -> None:
+        self.active = True
+        self._wake.set()
+
+    def stop(self) -> None:
+        self.active = False
+
+    def refresh(self) -> None:
+        """Look again for the best device: a headset may have been put on or taken off."""
+        self._refresh.set()
+
+    def _run(self) -> None:
+        while True:
+            self._wake.wait()
+            self._wake.clear()
+            while self.active:
+                self._refresh.clear()
+                try:
+                    self._listen()
+                except Exception:
+                    log.exception("listening failed")
+                    self._healthy = False
+                if self.active and not self._refresh.is_set():
+                    self._refresh.wait(5)
+            self._healthy = False
+
+    def _listen(self) -> None:
+        # PortAudio only notices device changes when it is started afresh.
+        audio = pa.PyAudio()
+        mic = loop = None
+        try:
+            mic = self._open_microphone(audio)
+            if mic is None:
+                self._healthy = False
+                return
+            try:
+                loop = _Stream(audio, audio.get_default_wasapi_loopback())
+            except (OSError, LookupError) as error:
+                log.warning("cannot hear what the PC is playing: %s", error)
+            if mic.name != self.microphone:
+                log.info("listening with %s", mic.name)
+            self.microphone = mic.name
+            self._healthy = True
+            self._pump(mic, loop)
+        finally:
+            for stream in (mic, loop):
+                if stream:
+                    stream.close()
+            audio.terminate()
+
+    def _open_microphone(self, audio: pa.PyAudio) -> _Stream | None:
+        wasapi = audio.get_host_api_info_by_type(pa.paWASAPI)["index"]
+        devices = [audio.get_device_info_by_index(i) for i in range(audio.get_device_count())]
+        devices = [
+            d for d in devices
+            if d["hostApi"] == wasapi and d["maxInputChannels"] > 0 and not d.get("isLoopbackDevice")
+        ]  # fmt: skip
+        levels = {}
+        for device in sorted(devices, key=lambda d: rank(d["name"], self.wanted())):
+            try:
+                stream = _Stream(audio, device)
+            except OSError as error:
+                log.warning("cannot open %s: %s", device["name"], error)
+                continue
+            if stream.measure(0.7) >= FAINT:
+                return stream
+            stream.close()
+            levels[device["name"]] = (stream.level, device)
+        chosen = quietest_choice({name: found[0] for name, found in levels.items()})
+        return _Stream(audio, levels[chosen][1]) if chosen else None
+
+    def _pump(self, mic: _Stream, loop: _Stream | None) -> None:
+        canceller, segments = EchoCanceller(), Segmenter()
+        silence = np.zeros(FRAME, np.int16)
+        mic.frames.clear()
+        if loop:
+            loop.frames.clear()
+        clean, playing = [], []
+        quiet_since = time.monotonic()
+        while self.active and not self._refresh.is_set():
+            now = time.monotonic()
+            if now - mic.last > 2:
+                raise OSError(f"{mic.name} stopped delivering sound")
+            if not mic.frames:
+                time.sleep(0.01)
+                continue
+            while loop and len(loop.frames) > len(mic.frames) + 10:
+                loop.frames.popleft()  # the two devices' clocks drift apart
+            raw = mic.frames.popleft()
+            out = loop.frames.popleft() if loop and loop.frames else silence
+            clean.append(canceller.process(raw, out))
+            playing.append(out)
+            self._heard_at = now
+            if raw.any():
+                quiet_since = now
+            elif now - quiet_since > 10:
+                self._healthy = False
+                return  # muted or switched off: choose again
+            if len(clean) >= 40:
+                for utterance in segments.add(np.concatenate(clean), np.concatenate(playing)):
+                    self.on_utterance(utterance)
+                clean, playing = [], []
