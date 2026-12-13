@@ -23,7 +23,7 @@
     }
     function Stop-Nodoff {
         Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
-            Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($app, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+            Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf("$base\", [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
 
