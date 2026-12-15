@@ -36,6 +36,8 @@
     }
     $gpu = [bool](Get-CimInstance Win32_VideoController | Where-Object Name -match 'NVIDIA')
     New-Item -ItemType Directory -Force $base | Out-Null
+    $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Nodoff.lnk'
+    $turnedOff = (Test-Path $app) -and -not (Test-Path $startup)  # an update must not turn it back on
     $temp = Join-Path ([IO.Path]::GetTempPath()) "nodoff-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory $temp | Out-Null
 
@@ -89,7 +91,7 @@
     try { Invoke-Checked 'Downloading the speech model' { & $python -m nodoff --download } }
     finally { Pop-Location }
 
-    Step '5/5  Starting Nodoff'
+    Step '5/5  Finishing'
     $shell = New-Object -ComObject WScript.Shell
     foreach ($folder in 'Startup', 'Programs') {
         $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($folder)) 'Nodoff.lnk'))
@@ -99,6 +101,11 @@
         $link.IconLocation = Join-Path $app 'nodoff\nodoff.ico'
         $link.Description = 'Asks if you are still watching'
         $link.Save()
+    }
+    if ($turnedOff) {
+        Remove-Item $startup
+        Write-Host "`nNodoff is updated, and still turned off. Open it from the Start menu to turn it on." -ForegroundColor Green
+        return
     }
     Start-Process $pythonw '-m', 'nodoff' -WorkingDirectory $app
     $running = $false

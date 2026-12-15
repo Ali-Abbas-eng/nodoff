@@ -31,6 +31,10 @@ Run the same command again to update, then press the reload button on the extens
 irm https://raw.githubusercontent.com/Ali-Abbas-eng/nodoff/main/uninstall.ps1 | iex
 ```
 
+## Turn it off
+
+Right-click the moon and choose **Turn off completely**. Nodoff stops at once and no longer starts with Windows. Updating doesn't turn it back on. To use it again, open Nodoff from the Start menu and tick **Start with Windows** in the same menu.
+
 ## What you can say
 
 | Say | What happens |

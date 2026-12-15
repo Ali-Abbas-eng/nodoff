@@ -15,7 +15,7 @@ import pystray
 from PIL import Image, ImageDraw
 
 from . import engine as e
-from . import windows
+from . import startup, windows
 from .audio import Listener
 from .config import HOME, PORT, Store
 from .overlay import Overlay
@@ -70,7 +70,9 @@ class App:
             pystray.MenuItem("Settings and history", lambda: self.open_page(), default=True),
             pystray.MenuItem("Show me a practice check", lambda: self.post(self.start_trial)),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", lambda: self.post(self.quit)),
+            pystray.MenuItem("Start with Windows", lambda: self.toggle_startup(), checked=lambda _: startup.enabled()),
+            pystray.MenuItem("Quit until next time", lambda: self.post(self.quit)),
+            pystray.MenuItem("Turn off completely", lambda: self.post(self.turn_off)),
         ))  # fmt: skip
 
     # --- plumbing ---
@@ -91,6 +93,16 @@ class App:
         self.tray.stop()
         self.server.shutdown()
         self.root.destroy()
+
+    def toggle_startup(self) -> None:
+        startup.disable() if startup.enabled() else startup.enable()
+
+    def turn_off(self) -> None:
+        """Stop now and stay off, until the user opens Nodoff again."""
+        try:
+            startup.disable()
+        finally:
+            self.quit()
 
     def open_page(self) -> None:
         webbrowser.open(f"http://127.0.0.1:{self.port}/")
