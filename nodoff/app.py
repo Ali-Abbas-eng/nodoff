@@ -119,7 +119,9 @@ class App:
             self.trial_state = "asking"
             self.engine.trial(now, wall, TRIAL_SECONDS)
 
-        effect = self.engine.tick(now, wall, hearing)
+        # Only a dead microphone counts as one. If just the speech model is missing, still ask:
+        # a key or the mouse can answer.
+        effect = self.engine.tick(now, wall, self.listener.ok)
         if self.trial_state == "asking" and (effect or not self.engine.asking):
             self.trial_state = ""
             self.engine.reset_session()

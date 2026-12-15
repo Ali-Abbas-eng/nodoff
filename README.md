@@ -50,7 +50,7 @@ Any key or a mouse movement also counts as yes. If it hears you but can't make o
 - Between 9 pm and 6 am, while Netflix plays: first after 30 minutes, then every 20. You have 2 minutes to answer.
 - Using the mouse or keyboard restarts the wait.
 - If you pause, the clock stops. If Netflix stops by itself, the clock keeps going, so Netflix's own "Are you still watching?" can't leave the PC on all night.
-- **If no microphone works, the PC shuts down on time without showing the message.** Moving the mouse or pressing a key still counts as being awake. You can change this in the settings.
+- **If no microphone works, the PC shuts down on time without showing the message.** Moving the mouse or pressing a key still counts as being awake. You can change this in the settings. If only speech recognition fails, it still asks, and you answer with a key or the mouse.
 
 Double-click the moon to change any of this and to see when you fell asleep on past nights.
 
