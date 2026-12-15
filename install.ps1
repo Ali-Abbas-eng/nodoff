@@ -10,9 +10,13 @@
     $base = Join-Path $env:LOCALAPPDATA 'Nodoff'
     $app = Join-Path $base 'app'
     $uv = Join-Path $base 'bin\uv.exe'
-    $python = Join-Path $app '.venv\Scripts\python.exe'
-    $pythonw = Join-Path $app '.venv\Scripts\pythonw.exe'
+    $runtime = Join-Path $base 'runtime'
+    $python = Join-Path $runtime 'python.exe'
+    $pythonw = Join-Path $runtime 'pythonw.exe'
     $uvVersion = '0.13.15'
+    # Python from python.org is signed. Smart App Control blocks builds that are not.
+    $pythonVersion = '3.12.10'
+    $pythonHash = '8649692de846c56a7189d6dae5c322ab20deb1b5908b6f39426b62a36f39415d'
 
     function Step($text) { Write-Host "`n$text" -ForegroundColor Yellow }
     function Invoke-Checked($what, [scriptblock]$command) {
@@ -45,11 +49,20 @@
 
         Stop-Nodoff
         New-Item -ItemType Directory -Force $app | Out-Null
-        # Replace the program but keep .venv, so an update does not download everything again.
-        Get-ChildItem $app -Force | Where-Object Name -ne '.venv' | Remove-Item -Recurse -Force
+        Get-ChildItem $app -Force | Remove-Item -Recurse -Force
         Get-ChildItem $new -Force | Copy-Item -Destination $app -Recurse -Force
 
-        Step '2/5  Getting uv, which installs Python just for Nodoff'
+        Step '2/5  Getting Python, just for Nodoff'
+        $old = Join-Path $base 'python'  # an unsigned build, used by the first version
+        if (Test-Path $old) { Remove-Item $old -Recurse -Force }
+        if (-not (Test-Path "$runtime\$pythonVersion.txt")) {
+            $url = "https://www.python.org/ftp/python/$pythonVersion/python-$pythonVersion-amd64.zip"
+            Invoke-WebRequest $url -OutFile "$temp\python.zip" -UseBasicParsing
+            if ((Get-FileHash "$temp\python.zip").Hash -ne $pythonHash) { throw 'Python was damaged while downloading. Please try again.' }
+            if (Test-Path $runtime) { Remove-Item $runtime -Recurse -Force }
+            Expand-Archive "$temp\python.zip" $runtime
+            Set-Content "$runtime\$pythonVersion.txt" 'Installed by Nodoff'
+        }
         if (-not (Test-Path $uv)) {
             $url = "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip"
             Invoke-WebRequest $url -OutFile "$temp\uv.zip" -UseBasicParsing
@@ -62,15 +75,14 @@
     finally { Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue }
 
     Step ('3/5  Installing libraries' + $(if ($gpu) { ', with NVIDIA support (over 1 GB the first time)' }))
-    $saved = $env:UV_PYTHON_INSTALL_DIR
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $base 'python'
-    try {
-        $extra = if ($gpu) { @('--extra', 'gpu') } else { @() }
-        Invoke-Checked 'Installing libraries' {
-            & $uv sync --project $app --frozen --no-dev --managed-python --link-mode copy @extra
-        }
+    $extra = if ($gpu) { @('--extra', 'gpu') } else { @() }
+    $list = Join-Path $base 'requirements.txt'
+    Invoke-Checked 'Reading the list of libraries' {
+        & $uv export --project $app --python $python --frozen --no-dev --no-emit-project --quiet --output-file $list @extra
     }
-    finally { $env:UV_PYTHON_INSTALL_DIR = $saved }
+    Invoke-Checked 'Installing libraries' {
+        & $uv pip sync --python $python --break-system-packages --require-hashes --link-mode copy $list
+    }
 
     Step '4/5  Downloading the speech model (up to 1.6 GB the first time)'
     Push-Location $app
@@ -89,6 +101,17 @@
         $link.Save()
     }
     Start-Process $pythonw '-m', 'nodoff' -WorkingDirectory $app
+    $running = $false
+    foreach ($try in 1..60) {
+        try { $null = Invoke-WebRequest 'http://127.0.0.1:47615/api/state' -UseBasicParsing -TimeoutSec 2; $running = $true; break }
+        catch { Start-Sleep 1 }
+    }
+    if (-not $running) {
+        Push-Location $app
+        try { Invoke-Checked 'Starting Nodoff' { & $python -c 'import nodoff.app' } }
+        finally { Pop-Location }
+        throw "Nodoff did not start. See $base\nodoff.log"
+    }
 
     $extension = Join-Path $app 'extension'
     Set-Clipboard $extension
