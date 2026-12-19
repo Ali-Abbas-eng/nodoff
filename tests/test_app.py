@@ -11,7 +11,10 @@ from nodoff.server import extension_origin, serve
 
 
 class FakeApp:
-    def on_report(self, body): return {"got": body}
+    def routes(self):
+        return ({"/report": lambda b: {"got": b}, "/resumed": lambda b: {}}, {"/api/settings": self.bad, "/api/clear": lambda b: {}}, {"/api/state": lambda: {"ok": True}})
+
+    def bad(self, body): raise ValueError("bad")
     def on_resumed(self, body): return {}
     def on_settings(self, body): raise ValueError("bad")
     def on_clear(self, body): return {}

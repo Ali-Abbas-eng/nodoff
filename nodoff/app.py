@@ -1,5 +1,8 @@
 """Ties the parts together. The engine is only ever touched on the main thread."""
 
+import csv
+import io
+import json
 import logging
 import math
 import queue
@@ -14,9 +17,9 @@ from datetime import datetime
 import pystray
 from PIL import Image, ImageDraw
 
+from . import browsers, learn, startup, windows
 from . import engine as e
-from . import startup, windows
-from .audio import Listener
+from .audio import Listener, microphones
 from .config import HOME, PORT, Store
 from .overlay import Overlay
 from .server import serve
@@ -25,6 +28,8 @@ from .speech import Ears
 log = logging.getLogger(__name__)
 
 TRIAL_SECONDS = 30
+MIC_TEST_SECONDS = 90
+FADE_AFTER, FADE_OVER, FADE_TO = 10 * 60, 20 * 60, 0.35  # seconds without a sign of life, and how far
 UNDO_TEXT = {
     "said_no": "Good night. Shutting down",
     "asked": "Shutting down",
@@ -45,7 +50,10 @@ def icon_image(color: str = "#e8a75a", size: int = 64) -> Image.Image:
 class App:
     def __init__(self, store: Store | None = None, port: int = PORT):
         self.store = store or Store()
-        self.engine = e.Engine(self.store.settings)
+        self.engine = e.Engine(self.store.settings, self.first_minutes)
+        self.extension_version = json.loads(browsers.EXTENSION_FOLDER.joinpath("manifest.json").read_text())["version"]
+        self.mic_test_until = 0.0
+        self.heard: dict | None = None  # the last thing heard during a microphone test
         self.events: queue.Queue = queue.Queue()
         self.port = port
         self.page = ""  # which Netflix tab load is reporting
@@ -63,12 +71,13 @@ class App:
         self.root.withdraw()
         self.overlay = Overlay(self.root)
         self.input = windows.InputWatcher()
-        self.ears = Ears(lambda intent: self.post(self.engine_heard, intent))
+        self.ears = Ears(lambda intent, said: self.post(self.engine_heard, intent, said))
         self.listener = Listener(self.ears.hear, lambda: self.store.settings.microphone)
         self.server = serve(self, port)
         self.tray = pystray.Icon("Nodoff", icon_image(), "Nodoff", menu=pystray.Menu(
-            pystray.MenuItem("Settings and history", lambda: self.open_page(), default=True),
+            pystray.MenuItem("Open Nodoff", lambda: self.open_window(), default=True),
             pystray.MenuItem("Show me a practice check", lambda: self.post(self.start_trial)),
+            pystray.MenuItem("Not tonight", lambda: self.post(self.toggle_tonight), checked=lambda _: self.skipping),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Start with Windows", lambda: self.toggle_startup(), checked=lambda _: startup.enabled()),
             pystray.MenuItem("Quit until next time", lambda: self.post(self.quit)),
@@ -104,8 +113,27 @@ class App:
         finally:
             self.quit()
 
-    def open_page(self) -> None:
-        webbrowser.open(f"http://127.0.0.1:{self.port}/")
+    def open_window(self, page: str = "") -> None:
+        url = f"http://127.0.0.1:{self.port}/{page}"
+        if not browsers.app_window(url):
+            webbrowser.open(url)
+
+    @property
+    def skipping(self) -> bool:
+        return bool(self.engine.quiet_until and datetime.now() < self.engine.quiet_until)
+
+    def toggle_tonight(self) -> None:
+        self.engine.resume_tonight() if self.skipping else self.engine.skip_tonight(datetime.now())
+
+    def first_minutes(self) -> int:
+        """The learned time if there is one and the user wants it, otherwise their own."""
+        settings = self.store.settings
+        if settings.smart_first:
+            with self.store.lock:
+                learned = learn.estimate(self.store.history)
+            if learned and learned["minutes"]:
+                return learned["minutes"]
+        return settings.first_check_min
 
     def loop(self) -> None:
         try:
@@ -144,12 +172,27 @@ class App:
             self.saved_shutdown = False
 
         self.prepare(now)
-        self.duck = self.store.settings.duck_volume if self.engine.asking else None
+        self.duck = self.volume(wall)
         self.draw(now, hearing)
+        if self.engine.state == e.WATCHING and not self.engine.after_episode:
+            left = max(0, round((self.engine.next_check - now) / 60))
+            self.tray.title = f"Nodoff: next check in {left} min" if left else "Nodoff: checking soon"
+
+    def volume(self, wall: datetime) -> float | None:
+        """How much to turn the show down: during a check, and as you drift off if wanted."""
+        if self.engine.asking:
+            return self.store.settings.duck_volume
+        if self.store.settings.fade and self.engine.state == e.WATCHING and self.engine.awake_at:
+            quiet = (wall - self.engine.awake_at).total_seconds()
+            share = min(1.0, max(0.0, (quiet - FADE_AFTER) / FADE_OVER))
+            if share > 0:
+                return round(1 - (1 - FADE_TO) * share, 2)
+        return None
 
     def prepare(self, now: float) -> None:
         """Have the microphone and the model ready while on duty, and only then."""
-        busy = self.engine.on_duty or self.trial_state == "loading"
+        testing = now < self.mic_test_until
+        busy = self.engine.on_duty or self.trial_state == "loading" or testing
         if busy != self.was_on_duty:
             self.was_on_duty = busy
             windows.stay_on(busy)
@@ -160,7 +203,7 @@ class App:
             else:
                 self.listener.stop()
                 self.ears.unload()
-            self.tray.title = "Nodoff: on duty" if busy else "Nodoff"
+            self.tray.title = "Nodoff: on duty" if self.engine.on_duty else "Nodoff"
         # Just before asking, see whether the headset was put on or taken off.
         due = self.engine.next_check - now
         if self.engine.state == e.WATCHING and 0 < due < 15 and now - self.last_refresh > 30:
@@ -187,8 +230,14 @@ class App:
 
     # --- what happens ---
 
-    def engine_heard(self, intent) -> None:
-        self.engine.heard(intent, time.monotonic(), datetime.now())
+    def engine_heard(self, intent, said: str) -> None:
+        now = time.monotonic()
+        if now < self.mic_test_until:
+            # Words are kept only for the test screen, in memory, and only until the next ones.
+            self.heard = {"kind": intent.kind if intent else "", "said": said, "at": time.time()}
+            return  # a test is not an answer
+        if intent:
+            self.engine.heard(intent, now, datetime.now())
 
     def start_trial(self) -> None:
         if not self.trial_state and not self.engine.asking:
@@ -218,7 +267,7 @@ class App:
             playing = engine.playback
             self.store.add_night({
                 "shutdown": stamp(now), "reason": reason, "practice": practice,
-                "awake": stamp(engine.awake_at), "asked": stamp(engine.asked_at if mark else None),
+                "started": stamp(engine.started_at), "awake": stamp(engine.awake_at), "asked": stamp(engine.asked_at if mark else None),
                 "answered": engine.checks_answered,
                 "show": mark["show"] if mark else playing.show if playing else "",
                 "episode": mark["episode"] if mark else playing.episode if playing else "",
@@ -232,6 +281,8 @@ class App:
     def on_report(self, body: dict) -> dict:
         state, page = body.get("state"), str(body.get("page", ""))[:64]
         playback = None
+        if state is not None and str(state.get("movieId", "")).startswith("yt:") and not self.store.settings.youtube:
+            state = None  # YouTube is turned off in the settings
         if state is not None:
             playback = e.Playback(
                 playing=state["playing"] is True,
@@ -240,7 +291,7 @@ class App:
                 position=max(0.0, float(state["position"])), duration=max(0.0, float(state["duration"])),
             )  # fmt: skip
         self.post(self.reported, playback, page)
-        return {"duck": self.duck, "resume": self.bookmark_for(playback, page)}
+        return {"duck": self.duck, "resume": self.bookmark_for(playback, page), "version": self.extension_version}
 
     def reported(self, playback, page: str) -> None:
         now = self.connected_at = time.monotonic()
@@ -271,6 +322,20 @@ class App:
                     self.store.clear_bookmark(show_id)
         return {}
 
+    def routes(self) -> tuple[dict, dict, dict]:
+        """What the extension may call, what the Nodoff window may call, and what it may read."""
+        extension = {"/report": self.on_report, "/resumed": self.on_resumed}
+        page = {
+            "/api/settings": self.on_settings, "/api/clear": self.on_clear, "/api/trial": self.on_trial,
+            "/api/tonight": self.on_tonight, "/api/startup": self.on_startup, "/api/off": self.on_off,
+            "/api/browser": self.on_browser, "/api/mic": self.on_mic, "/api/welcomed": self.on_welcomed,
+        }  # fmt: skip
+        reads = {
+            "/api/state": self.state, "/api/browsers": browsers.find, "/api/mics": microphones,
+            "/api/live": self.live, "/api/nights.csv": self.nights_csv,
+        }  # fmt: skip
+        return extension, page, reads
+
     def on_settings(self, body: dict) -> dict:
         self.store.save_settings(body)
         return asdict(self.store.settings)
@@ -283,14 +348,69 @@ class App:
         self.post(self.start_trial)
         return {}
 
+    def on_tonight(self, body: dict) -> dict:
+        wanted = bool(body["skip"])
+        self.post(lambda: self.toggle_tonight() if wanted != self.skipping else None)
+        return {}
+
+    def on_startup(self, body: dict) -> dict:
+        startup.enable() if body["on"] else startup.disable()
+        return {"on": startup.enabled()}
+
+    def on_off(self, _body: dict) -> dict:
+        self.post(self.turn_off)
+        return {}
+
+    def on_browser(self, body: dict) -> dict:
+        browsers.open_extensions_page(str(body["id"]))
+        folder = str(browsers.EXTENSION_FOLDER.resolve())
+        self.post(self.copy, folder)
+        return {"folder": folder}
+
+    def copy(self, text: str) -> None:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+
+    def on_mic(self, body: dict) -> dict:
+        self.mic_test_until = time.monotonic() + MIC_TEST_SECONDS if body["on"] else 0.0
+        self.heard = None
+        if body["on"]:
+            self.listener.refresh()
+        return {}
+
+    def on_welcomed(self, _body: dict) -> dict:
+        (HOME / "welcomed").touch()
+        return {}
+
+    def live(self) -> dict:
+        """The fast-changing things, for the window to poll."""
+        now = time.monotonic()
+        testing = now < self.mic_test_until
+        next_check = self.engine.next_check - now if self.engine.state == e.WATCHING else None
+        return {
+            "state": self.engine.state, "connected": now - self.connected_at < 75,
+            "next_check": next_check, "skipping": self.skipping,
+            "microphone": self.listener.microphone, "hearing": self.listener.ok and self.ears.ready,
+            "testing": testing, "level": self.listener.level if testing else 0.0,
+            "heard": self.heard if testing else None, "problem": self.ears.failed,
+            "playing": (lambda p: {"show": p.show, "episode": p.episode} if p and p.playing else None)(self.engine.playback),
+        }  # fmt: skip
+
     def state(self) -> dict:
         with self.store.lock:
-            return {
-                "settings": asdict(self.store.settings),
-                "history": self.store.history[-60:],
-                "connected": time.monotonic() - self.connected_at < 5,
-                "state": self.engine.state,
-                "microphone": self.listener.microphone,
-                "problem": self.ears.failed,
-                "folder": str(HOME),
-            }
+            history = list(self.store.history[-120:])
+        return {
+            **self.live(), "settings": asdict(self.store.settings), "history": history,
+            "learned": learn.estimate(history), "first": self.first_minutes(), "startup": startup.enabled(),
+            "folder": str(HOME), "extension": str(browsers.EXTENSION_FOLDER.resolve()),
+            "welcomed": (HOME / "welcomed").exists(),
+        }  # fmt: skip
+
+    def nights_csv(self) -> tuple[bytes, str]:
+        out = io.StringIO()
+        columns = ["shutdown", "reason", "practice", "started", "awake", "asked", "answered", "show", "episode", "position"]
+        writer = csv.DictWriter(out, columns, extrasaction="ignore")
+        writer.writeheader()
+        with self.store.lock:
+            writer.writerows(self.store.history)
+        return out.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8"

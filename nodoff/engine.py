@@ -13,7 +13,7 @@ from .config import Settings, parse_clock
 IDLE, WATCHING, CHECKING, BLIND, UNDO = "idle", "watching", "checking", "blind", "undo"
 
 USER_ACTION_WINDOW = 5  # a pause this soon after input was made by the user
-LOST_AFTER = 6  # no report from the browser for this long means the tab is gone
+LOST_AFTER = 20  # no report from the browser for this long means the tab is gone
 CLOCK_JUMP = 60  # a gap this long between ticks means the PC was asleep
 
 
@@ -45,8 +45,10 @@ def in_night(settings: Settings, wall: datetime) -> bool:
 
 
 class Engine:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, first_minutes=None):
         self.settings = settings
+        # When to ask first, in minutes. The app passes one that learns from past nights.
+        self.first_minutes = first_minutes or (lambda: settings.first_check_min)
         self.state = IDLE
         self.playback: Playback | None = None  # the last time something was on a watch page
         self.last_report = float("-inf")
@@ -70,6 +72,7 @@ class Engine:
         self.mark: dict | None = None
         self.undo_reason = ""
         self.awake_at: datetime | None = None
+        self.started_at: datetime | None = None
         self.asked_at: datetime | None = None
         self.checks_answered = 0
 
@@ -148,9 +151,9 @@ class Engine:
             if self._may_start(now, wall):
                 self.reset_session()
                 self.state = WATCHING
-                self.wait = self.settings.first_check_min * 60
+                self.wait = self.first_minutes() * 60
                 self.next_check = now + self.wait
-                self.awake_at = wall
+                self.awake_at = self.started_at = wall
             return None
 
         if self.state == UNDO:
@@ -267,10 +270,17 @@ class Engine:
             # Normally Netflix moving on ends this. The deadline covers it just stopping.
             self.after_deadline = now + left + 30
         elif intent.kind == intents.STOP_TONIGHT:
-            end = parse_clock(self.settings.night_end)
-            until = wall.replace(hour=end // 60, minute=end % 60, second=0, microsecond=0)
-            self.reset_session()
-            self.quiet_until = until if until > wall else until + timedelta(days=1)
+            self.skip_tonight(wall)
+
+    def skip_tonight(self, wall: datetime) -> None:
+        """No checks until the night is over."""
+        end = parse_clock(self.settings.night_end)
+        until = wall.replace(hour=end // 60, minute=end % 60, second=0, microsecond=0)
+        self.reset_session()
+        self.quiet_until = until if until > wall else until + timedelta(days=1)
+
+    def resume_tonight(self) -> None:
+        self.quiet_until = None
 
     def _start_undo(self, reason: str, now: float, keep_mark: bool = False) -> None:
         if not keep_mark:

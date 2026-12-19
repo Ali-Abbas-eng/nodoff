@@ -1,7 +1,12 @@
-// Runs inside Netflix's own page, because only its player object can seek safely:
+// Runs inside the site's own page. On Netflix only its player object can seek safely:
 // moving the <video> element directly makes Netflix stop with an error.
 (() => {
+  if (window.__nodoff) return; // already running in this tab
+  window.__nodoff = true;
+  const youtube = location.hostname.endsWith("youtube.com");
   const shows = new Map(); // movie id -> { showId, show, episode }, or a promise of it
+  let lastSent = 0;
+  let lastGood = null; // YouTube: the position before an advert started
 
   function player() {
     try {
@@ -46,10 +51,28 @@
     return null;
   }
 
+  function readYoutube(video) {
+    const id = new URLSearchParams(location.search).get("v");
+    if (location.pathname !== "/watch" || !id) return null;
+    const advert = Boolean(document.querySelector("#movie_player.ad-showing"));
+    if (!advert) lastGood = { id, position: video.currentTime, duration: video.duration || 0 };
+    const good = lastGood?.id === id ? lastGood : { position: 0, duration: 0 };
+    const details = window.ytInitialPlayerResponse?.videoDetails;
+    const title = details?.videoId === id ? details.title : document.title.replace(/ - YouTube$/, "");
+    return {
+      playing: !video.paused && !video.ended,
+      movieId: `yt:${id}`, showId: `yt:${id}`,
+      position: good.position, duration: good.duration,
+      show: details?.videoId === id ? details.author : "YouTube", episode: title, named: true,
+    };
+  }
+
   function read() {
-    const inAddress = location.pathname.match(/^\/watch\/(\d+)/)?.[1];
     const video = document.querySelector("video");
-    if (!inAddress || !video) return null;
+    if (!video) return null;
+    if (youtube) return readYoutube(video);
+    const inAddress = location.pathname.match(/^\/watch\/(\d+)/)?.[1];
+    if (!inAddress) return null;
     const active = player();
     let movieId = inAddress;
     let position = video.currentTime;
@@ -76,10 +99,25 @@
     };
   }
 
+  function send() {
+    lastSent = Date.now();
+    window.postMessage({ nodoff: "state", state: read() }, location.origin);
+  }
+
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.data?.nodoff !== "seek") return;
-    player()?.seek(Math.round(event.data.seconds * 1000));
+    if (youtube) {
+      const video = document.querySelector("video");
+      if (video) video.currentTime = event.data.seconds;
+    } else {
+      player()?.seek(Math.round(event.data.seconds * 1000));
+    }
   });
 
-  setInterval(() => window.postMessage({ nodoff: "state", state: read() }, location.origin), 1000);
+  // Timers slow to once a minute in background tabs, but a playing video keeps firing
+  // "timeupdate", so reports keep coming while something plays.
+  setInterval(send, 1000);
+  document.addEventListener("timeupdate", () => Date.now() - lastSent > 1000 && send(), true);
+  for (const name of ["play", "pause", "ended", "emptied"]) document.addEventListener(name, send, true);
+  window.addEventListener("pagehide", () => window.postMessage({ nodoff: "state", state: null }, location.origin));
 })();

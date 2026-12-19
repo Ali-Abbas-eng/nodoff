@@ -22,11 +22,14 @@ def extension_origin() -> str:
     return "chrome-extension://" + "".join(chr(ord("a") + int(c, 16)) for c in digest)
 
 
+UI = HERE / "ui"
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+
+
 def serve(app, port: int = PORT) -> ThreadingHTTPServer:
     extension = extension_origin()
     own = f"http://127.0.0.1:{port}"
-    from_extension = {"/report": app.on_report, "/resumed": app.on_resumed}
-    from_page = {"/api/settings": app.on_settings, "/api/clear": app.on_clear, "/api/trial": app.on_trial}
+    from_extension, from_page, reads = app.routes()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -38,6 +41,7 @@ def serve(app, port: int = PORT) -> ThreadingHTTPServer:
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -48,10 +52,16 @@ def serve(app, port: int = PORT) -> ThreadingHTTPServer:
         def do_GET(self):
             if not self.local():
                 return self.answer(403)
-            if self.path == "/":
-                return self.answer(200, (HERE / "page.html").read_bytes(), "text/html; charset=utf-8")
-            if self.path == "/api/state":
-                return self.answer(200, json.dumps(app.state()).encode())
+            path = self.path.split("?")[0]
+            if path in reads:
+                result = reads[path]()
+                if isinstance(result, tuple):
+                    return self.answer(200, *result)
+                return self.answer(200, json.dumps(result).encode())
+            name = "index.html" if path == "/" else path.removeprefix("/ui/")
+            file = (UI / name).resolve()
+            if file.parent == UI.resolve() and file.suffix in TYPES and file.is_file():
+                return self.answer(200, file.read_bytes(), TYPES[file.suffix])
             self.answer(404)
 
         def do_POST(self):
@@ -64,7 +74,7 @@ def serve(app, port: int = PORT) -> ThreadingHTTPServer:
                 if size > 20000:
                     return self.answer(413)
                 result = handler(json.loads(self.rfile.read(size) or b"{}"))
-            except (ValueError, KeyError, TypeError, AttributeError) as error:
+            except (ValueError, KeyError, TypeError, AttributeError, StopIteration) as error:
                 return self.answer(400, json.dumps({"error": str(error)}).encode())
             self.answer(200, json.dumps(result).encode())
 

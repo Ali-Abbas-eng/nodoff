@@ -1,6 +1,8 @@
 // Reports what is playing once a second and does what the app answers.
+if (!window.__nodoffContent) {
+window.__nodoffContent = true;
 const page = crypto.randomUUID();
-let ducked = null; // { video, from, to }
+let ducked = null; // { video, from, factor, to }
 let resuming = null; // { id, tries }
 let offer = null; // the "go back" button
 let waiting = false;
@@ -22,8 +24,12 @@ function setVolume(factor) {
     if (Math.abs(ducked.video.volume - ducked.to) < 0.01) ducked.video.volume = ducked.from;
     ducked = null;
   }
-  if (factor && video && !ducked) {
-    ducked = { video, from: video.volume, to: video.volume * factor };
+  if (!factor || !video) return;
+  if (ducked && Math.abs(video.volume - ducked.to) >= 0.01) ducked.from = video.volume; // the user changed it
+  if (!ducked) ducked = { video, from: video.volume };
+  if (ducked.factor !== factor || Math.abs(video.volume - ducked.to) >= 0.01) {
+    ducked.factor = factor;
+    ducked.to = ducked.from * factor;
     video.volume = ducked.to;
   }
 }
@@ -59,11 +65,14 @@ function showOffer(resume) {
     button:focus-visible{outline:2px solid #e8a75a;outline-offset:-2px}
     #no{border-left:1px solid #6b4d2a;padding:11px 14px}
   </style><div><button id="go"></button><button id="no" aria-label="Dismiss">✕</button></div>`;
-  const where = [resume.episode.split(" ")[0], clock(resume.position)].filter(Boolean).join(", ");
+  const episode = resume.movieId.startsWith("yt:") ? "" : resume.episode.split(" ")[0];
+  const where = [episode, clock(resume.position)].filter(Boolean).join(", ");
   root.getElementById("go").textContent = `Go back to where you fell asleep (${where})`;
   root.getElementById("go").onclick = (event) => {
     event.stopPropagation();
-    location.assign(`/watch/${resume.movieId}`); // the right episode then resumes by itself
+    const youtube = resume.movieId.startsWith("yt:");
+    // The right episode or video then resumes by itself.
+    location.assign(youtube ? `/watch?v=${resume.movieId.slice(3)}` : `/watch/${resume.movieId}`);
   };
   root.getElementById("no").onclick = (event) => {
     event.stopPropagation();
@@ -101,3 +110,4 @@ window.addEventListener("message", async (event) => {
   if (state && reply?.resume) resume(state, reply.resume);
   else removeOffer();
 });
+}

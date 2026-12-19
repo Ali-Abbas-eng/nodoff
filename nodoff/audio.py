@@ -35,6 +35,20 @@ class Utterance:
     playing: np.ndarray  # what the PC was playing at that moment
 
 
+def microphones() -> list[str]:
+    """Names of the microphones Windows offers."""
+    audio = pa.PyAudio()
+    try:
+        wasapi = audio.get_host_api_info_by_type(pa.paWASAPI)["index"]
+        devices = [audio.get_device_info_by_index(i) for i in range(audio.get_device_count())]
+        return sorted({
+            d["name"] for d in devices
+            if d["hostApi"] == wasapi and d["maxInputChannels"] > 0 and not d.get("isLoopbackDevice")
+        })  # fmt: skip
+    finally:
+        audio.terminate()
+
+
 def rank(name: str, wanted: str = "auto") -> int:
     """Lower is better: the one asked for, then a headset or desk mic, then the laptop's own."""
     if wanted != "auto" and wanted.lower() in name.lower():
@@ -171,6 +185,7 @@ class Listener:
         self.wanted = wanted
         self.active = False
         self.microphone = ""
+        self.level = 0.0  # 0 to 1, for the microphone test
         self._healthy = False
         self._heard_at = 0.0
         self._refresh = threading.Event()
@@ -274,6 +289,7 @@ class Listener:
             clean.append(raw)
             playing.append(out)
             self._heard_at = now
+            self.level = 0.8 * self.level + 0.2 * min(1.0, level(raw) / 3000)
             if raw.any():
                 quiet_since = now
             elif now - quiet_since > 10:

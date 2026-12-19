@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nodoff</title>
+<link rel="icon" href="/ui/moon.svg">
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<div id="app" class="app" hidden>
+  <nav class="side" aria-label="Sections">
+    <div class="brand"><img src="/ui/moon.svg" alt="" width="26" height="26"><span>Nodoff</span></div>
+    <a href="#tonight" data-page="tonight"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>Tonight</a>
+    <a href="#sleep" data-page="sleep"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Sleep</a>
+    <a href="#timing" data-page="timing"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Timing</a>
+    <a href="#browsers" data-page="browsers"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/></svg>Browsers</a>
+    <a href="#microphone" data-page="microphone"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Microphone</a>
+    <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a>
+    <div class="side-foot" id="side-state" aria-live="polite"></div>
+  </nav>
+
+  <main id="main">
+    <div id="banner" class="banner" hidden></div>
+
+    <section id="tonight" class="page">
+      <p class="eyebrow" id="t-eyebrow"></p>
+      <h1 id="t-title"></h1>
+      <p class="lede" id="t-lede"></p>
+      <div class="cards">
+        <div class="card"><h3>Next check</h3><p class="big" id="t-next">–</p><p class="soft" id="t-next-note"></p></div>
+        <div class="card"><h3>Playing</h3><p class="big small" id="t-playing">Nothing</p><p class="soft" id="t-episode"></p></div>
+        <div class="card"><h3>Last night</h3><p class="big small" id="t-last">No nights yet</p><p class="soft" id="t-last-note"></p></div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="t-trial" type="button">Show me a practice check</button>
+        <button id="t-skip" type="button" aria-pressed="false">Not tonight</button>
+      </div>
+    </section>
+
+    <section id="sleep" class="page">
+      <h1>When you fall asleep</h1>
+      <p class="lede" id="s-lede"></p>
+      <div class="card chart-card">
+        <div class="chart-head">
+          <h3>Minutes after you started watching</h3>
+          <button id="s-table-toggle" type="button" class="link">Show as a table</button>
+        </div>
+        <div id="s-chart" class="chart"></div>
+        <div id="s-table" hidden></div>
+        <p class="soft note">Each line runs from the last time you answered or touched the PC to the check you missed. You fell asleep somewhere along it.</p>
+      </div>
+      <h2>Every night</h2>
+      <ol id="s-nights" class="nights"></ol>
+      <div class="actions"><a class="button" href="/api/nights.csv" download="nodoff-nights.csv">Download as a spreadsheet</a></div>
+    </section>
+
+    <section id="timing" class="page">
+      <h1>Timing</h1>
+      <p class="lede">Turn a dial by dragging, scrolling, or with the arrow keys.</p>
+      <div class="card smart">
+        <label class="switch"><input type="checkbox" id="smart_first" data-setting="smart_first"><span></span>Learn when to ask first</label>
+        <p class="soft" id="smart-note"></p>
+      </div>
+      <div class="knobs">
+        <div class="knob-wrap" id="k-first"></div>
+        <div class="knob-wrap" id="k-interval"></div>
+        <div class="knob-wrap" id="k-answer"></div>
+        <div class="knob-wrap" id="k-undo"></div>
+        <div class="knob-wrap" id="k-duck"></div>
+      </div>
+    </section>
+
+    <section id="browsers" class="page">
+      <h1>Browsers</h1>
+      <p class="lede">Nodoff needs its small extension in the browser you watch in. Browsers don't let other programs add one, so it takes three clicks in each, once. Afterwards it updates by itself.</p>
+      <div id="b-list" class="browser-list"></div>
+    </section>
+
+    <section id="microphone" class="page">
+      <h1>Microphone</h1>
+      <p class="lede">Nodoff listens only while it's on duty, or while you test here. Sound is never saved or sent anywhere.</p>
+      <div class="card">
+        <label class="field">Microphone
+          <select id="microphone-select" data-setting="microphone"><option value="auto">Automatic: a headset when it's on, otherwise the laptop's</option></select>
+        </label>
+        <div class="actions"><button class="primary" id="m-test" type="button">Test the microphone</button></div>
+        <div id="m-live" hidden>
+          <p class="soft" id="m-device"></p>
+          <div class="meter" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" id="m-meter"><i></i></div>
+          <p class="heard" id="m-heard" aria-live="polite">Say “yes”, or “give me 30 more minutes”.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="settings" class="page">
+      <h1>Settings</h1>
+      <div class="card night">
+        <div><h3>On duty</h3><p class="soft">Nodoff only checks during these hours, while something plays. Drag the two handles.</p></div>
+        <div id="ring" class="ring"></div>
+      </div>
+      <div class="card list">
+        <label class="switch"><input type="checkbox" data-setting="practice"><span></span>Practice mode<small>Do everything except shut down</small></label>
+        <label class="switch"><input type="checkbox" data-setting="fade"><span></span>Fade the volume as you drift off<small>After 10 minutes without a sign of life, slowly down to a third</small></label>
+        <label class="switch"><input type="checkbox" data-setting="youtube"><span></span>Also watch over YouTube</label>
+        <label class="switch"><input type="checkbox" id="startup"><span></span>Start with Windows</label>
+        <label class="field">If no microphone works at check time
+          <select data-setting="no_mic">
+            <option value="shutdown">Shut down on time, without a message</option>
+            <option value="check">Ask, and accept a key or the mouse</option>
+            <option value="skip">Don’t check</option>
+          </select>
+        </label>
+      </div>
+      <div class="card list">
+        <div class="row"><div><h3>History</h3><p class="soft" id="st-folder"></p></div><button id="st-clear" type="button">Clear history</button></div>
+        <div class="row"><div><h3>Turn off completely</h3><p class="soft">Stops Nodoff now. It won't start with Windows until you open it again.</p></div><button id="st-off" class="danger" type="button">Turn off</button></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="welcome" class="welcome" hidden>
+  <div class="welcome-box">
+    <img src="/ui/moon.svg" alt="" width="44" height="44">
+    <ol class="steps" id="w-steps" aria-label="Setup steps"><li>Browsers</li><li>Microphone</li><li>Timing</li></ol>
+    <div id="w-body"></div>
+    <div class="actions"><button id="w-back" type="button">Back</button><button class="primary" id="w-next" type="button">Next</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<script src="/ui/app.js"></script>
+</body>
+</html>

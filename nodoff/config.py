@@ -25,6 +25,9 @@ class Settings:
     # "auto" prefers a headset that is switched on. Otherwise part of a device name.
     microphone: str = "auto"
     practice: bool = False
+    smart_first: bool = True  # learn the first check from past nights
+    fade: bool = False  # lower the volume slowly once you seem to be asleep
+    youtube: bool = True
 
     LIMITS = {
         "first_check_min": (1, 240),
@@ -54,9 +57,9 @@ class Settings:
             elif name == "no_mic":
                 if value not in ("shutdown", "check", "skip"):
                     raise ValueError("no_mic must be shutdown, check or skip")
-            elif name == "practice":
+            elif name in ("practice", "smart_first", "fade", "youtube"):
                 if not isinstance(value, bool):
-                    raise ValueError("practice must be true or false")
+                    raise ValueError(f"{name} must be true or false")
             elif not isinstance(value, str) or len(value) > 200:
                 raise ValueError(f"{name} must be text")
             clean[name] = value

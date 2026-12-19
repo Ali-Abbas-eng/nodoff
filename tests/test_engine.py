@@ -238,3 +238,22 @@ def test_waking_the_pc_from_sleep_does_not_shut_it_down():
     n.now += 3600
     n.run(seconds=2)
     assert n.effect is None and n.state in (IDLE, WATCHING)
+
+
+def test_first_check_can_come_from_learning():
+    n = Night()
+    n.engine.first_minutes = lambda: 45
+    n.run(44.9)
+    assert n.state == WATCHING
+    n.run(0.2)
+    assert n.state == CHECKING and n.engine.started_at is not None
+
+
+def test_skip_tonight_from_the_menu():
+    n = Night().run(10)
+    n.engine.skip_tonight(n.wall)
+    n.run(60)
+    assert n.state == IDLE
+    n.engine.resume_tonight()
+    n.run(seconds=2)
+    assert n.state == WATCHING

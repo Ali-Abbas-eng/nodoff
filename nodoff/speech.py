@@ -110,7 +110,7 @@ def _work(jobs, results) -> None:
                 utterance = jobs.get(timeout=5)
             except queue.Empty:
                 continue
-            results.put(("intent", understand(transcriber, utterance)[0]))
+            results.put(("intent", understand(transcriber, utterance)))
     except Exception as error:
         results.put(("failed", f"{type(error).__name__}: {error}"))
 
@@ -162,9 +162,11 @@ class Ears:
                 return
             if kind == "ready":
                 self.ready, self.failed = True, ""
-            elif kind == "intent" and value:
-                log.info("understood: %s", value.kind)  # the words are never logged
-                self.on_intent(value)
+            elif kind == "intent":
+                intent, said = value
+                if intent:
+                    log.info("understood: %s", intent.kind)  # the words are never logged
+                self.on_intent(intent, said)
             elif kind == "failed":
                 log.error("speech recognition: %s", value)
                 self.ready, self.failed = False, value

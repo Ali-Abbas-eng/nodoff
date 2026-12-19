@@ -1,15 +1,45 @@
 {
   "manifest_version": 3,
   "name": "Nodoff for Netflix",
-  "version": "1.0.0",
-  "description": "Tells the Nodoff app on this computer what Netflix is playing, and takes you back to where you fell asleep.",
+  "version": "1.1.0",
+  "description": "Tells the Nodoff app on this computer what Netflix or YouTube is playing, and takes you back to where you fell asleep.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyFQfotA/QevjO924Kiq+GQE3SxeqUNaxCUZ37rZhguFSjSG/TvdDb6zGd2VyoKtjqRfdycsKDPWmgpaH1Pa1kCJLZFoXOHYoRhpi8L185CnowygA4WbyeCLjz4aRwD45x/+dZcEgLMDdlPna2ZLSjfNZKKJgHVPgzhfBmavamMPm8YirsnvUziyVDtQ5mmdxUEpsp+5nai6eL6VIqQdIzPDeEvxGhjSsBdb2Pj/Dh4g/peHTEdJ4usRrXm9dLLTbecUONUt2RkjlkPJYnlEHPsxKYHwLh2jRaRpjZvqZQJvDge3LWMJTUzhKVk5nJKVeAEKj0Sp48J4Qs4swcIH3ZQIDAQAB",
   "minimum_chrome_version": "116",
-  "icons": { "128": "icon.png" },
-  "host_permissions": ["http://127.0.0.1/*"],
-  "background": { "service_worker": "background.js" },
+  "icons": {
+    "128": "icon.png"
+  },
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://www.netflix.com/*",
+    "https://www.youtube.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
-    { "matches": ["https://www.netflix.com/*"], "js": ["page.js"], "world": "MAIN", "run_at": "document_idle" },
-    { "matches": ["https://www.netflix.com/*"], "js": ["content.js"], "run_at": "document_idle" }
+    {
+      "matches": [
+        "https://www.netflix.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.netflix.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "scripting"
   ]
 }

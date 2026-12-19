@@ -96,7 +96,7 @@
     foreach ($folder in 'Startup', 'Programs') {
         $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($folder)) 'Nodoff.lnk'))
         $link.TargetPath = $pythonw
-        $link.Arguments = '-m nodoff'
+        $link.Arguments = if ($folder -eq 'Startup') { '-m nodoff --quiet' } else { '-m nodoff' }
         $link.WorkingDirectory = $app
         $link.IconLocation = Join-Path $app 'nodoff\nodoff.ico'
         $link.Description = 'Asks if you are still watching'
@@ -121,16 +121,12 @@
     }
 
     $extension = Join-Path $app 'extension'
-    Set-Clipboard $extension
     Write-Host "`nNodoff is installed. Look for the moon next to the clock." -ForegroundColor Green
     Write-Host @"
 
-The first time only, add the extension to your browser by hand:
-  1. Open  vivaldi://extensions  (or chrome://extensions)
-  2. Turn on "Developer mode"
-  3. Click "Load unpacked"
-  4. Paste this folder (it is on your clipboard) and press "Select Folder":
+The Nodoff window has opened. It finds the browsers on this PC and walks you
+through adding the extension to each one (three clicks, the first time only).
+If the window did not open, the extension folder is:
      $extension
-  5. Reload any Netflix tab that is already open
 "@
 }
