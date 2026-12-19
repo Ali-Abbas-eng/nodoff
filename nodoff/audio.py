@@ -1,8 +1,8 @@
 """Microphone capture with the show's own sound removed.
 
 Two streams are recorded: the microphone, and what the PC is playing (WASAPI loopback).
-WebRTC's echo canceller subtracts the second from the first, so an actor saying "yes" through
-the speakers is mostly gone. Both stay in memory for a few seconds and are never saved.
+What the PC played is later transcribed too, so words that came from the show are ignored
+(see speech.understand). Both stay in memory for a few seconds and are never saved.
 """
 
 import logging
@@ -15,7 +15,6 @@ from dataclasses import dataclass
 import numpy as np
 import pyaudiowpatch as pa
 from faster_whisper.vad import VadOptions, get_speech_timestamps
-from livekit import rtc
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +50,30 @@ def quietest_choice(levels: dict[str, float]) -> str | None:
     return max(alive, key=lambda name: (rank(name), levels[name]), default=None)
 
 
+class Resampler:
+    """Any device rate to 16 kHz: a windowed-sinc low-pass filter, then picking samples."""
+
+    TAPS = 96
+
+    def __init__(self, rate: int):
+        self.step = rate / RATE
+        cutoff = 0.45 / self.step  # just under the new Nyquist frequency, in input cycles/sample
+        n = np.arange(self.TAPS) - (self.TAPS - 1) / 2
+        taps = 2 * cutoff * np.sinc(2 * cutoff * n) * np.blackman(self.TAPS)
+        self.taps = (taps / taps.sum()).astype(np.float32)
+        self.history = np.zeros(self.TAPS - 1, np.float32)
+        self.next = 0.0  # where the next output sample falls, counted in filtered input samples
+
+    def push(self, samples: np.ndarray) -> np.ndarray:
+        joined = np.concatenate([self.history, samples.astype(np.float32)])
+        filtered = np.convolve(joined, self.taps, mode="valid")  # one value per new input sample
+        self.history = joined[len(joined) - (self.TAPS - 1) :]
+        picks = np.arange(self.next, len(filtered), self.step)
+        self.next = (picks[-1] + self.step - len(filtered)) if len(picks) else self.next - len(filtered)
+        out = np.interp(picks, np.arange(len(filtered)), filtered) if len(picks) else np.zeros(0)
+        return np.clip(np.round(out), -32768, 32767).astype(np.int16)
+
+
 class _Stream:
     """One WASAPI input, delivered as 16 kHz mono 10 ms frames."""
 
@@ -61,7 +84,7 @@ class _Stream:
         self.level = 0.0
         self.channels = int(device["maxInputChannels"])
         rate = int(device["defaultSampleRate"])
-        self._resampler = None if rate == RATE else rtc.AudioResampler(rate, RATE)
+        self._resampler = None if rate == RATE else Resampler(rate)
         self._rest = np.empty(0, np.int16)
         self._stream = audio.open(
             format=pa.paInt16, channels=self.channels, rate=rate, input=True,
@@ -75,11 +98,7 @@ class _Stream:
             samples = np.frombuffer(data, np.int16).reshape(-1, self.channels)
             mono = samples.mean(axis=1).astype(np.int16) if self.channels > 1 else samples[:, 0]
             parts = [self._rest]
-            if self._resampler is None:
-                parts.append(mono)
-            else:
-                frame = rtc.AudioFrame(mono.tobytes(), self._rate, 1, len(mono))
-                parts += [np.frombuffer(f.data, np.int16) for f in self._resampler.push(frame)]
+            parts.append(mono if self._resampler is None else self._resampler.push(mono))
             joined = np.concatenate(parts)
             whole = len(joined) // FRAME * FRAME
             for start in range(0, whole, FRAME):
@@ -105,20 +124,6 @@ class _Stream:
 
 def level(samples: np.ndarray) -> float:
     return float(np.sqrt(np.mean(samples.astype(np.float32) ** 2))) if len(samples) else 0.0
-
-
-class EchoCanceller:
-    def __init__(self):
-        self._apm = rtc.AudioProcessingModule(
-            echo_cancellation=True, noise_suppression=True, high_pass_filter=True, auto_gain_control=True
-        )
-
-    def process(self, mic: np.ndarray, playing: np.ndarray) -> np.ndarray:
-        self._apm.process_reverse_stream(rtc.AudioFrame(bytearray(playing.tobytes()), RATE, 1, FRAME))
-        self._apm.set_stream_delay_ms(40)
-        frame = rtc.AudioFrame(bytearray(mic.tobytes()), RATE, 1, FRAME)
-        self._apm.process_stream(frame)
-        return np.frombuffer(frame.data, np.int16).copy()
 
 
 class Segmenter:
@@ -248,7 +253,7 @@ class Listener:
         return _Stream(audio, levels[chosen][1]) if chosen else None
 
     def _pump(self, mic: _Stream, loop: _Stream | None) -> None:
-        canceller, segments = EchoCanceller(), Segmenter()
+        segments = Segmenter()
         silence = np.zeros(FRAME, np.int16)
         mic.frames.clear()
         if loop:
@@ -266,7 +271,7 @@ class Listener:
                 loop.frames.popleft()  # the two devices' clocks drift apart
             raw = mic.frames.popleft()
             out = loop.frames.popleft() if loop and loop.frames else silence
-            clean.append(canceller.process(raw, out))
+            clean.append(raw)
             playing.append(out)
             self._heard_at = now
             if raw.any():

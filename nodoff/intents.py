@@ -116,6 +116,18 @@ def parse(text: str) -> Intent | None:
     return Intent(UNCLEAR)
 
 
+def own_words(heard: str, playing: str) -> str:
+    """What the microphone heard, minus the words that came out of the speakers at that moment."""
+    mic, show = normalise(heard).split(), normalise(playing).split()
+    if not show:
+        return " ".join(mic)
+    keep = [True] * len(mic)
+    for block in SequenceMatcher(None, mic, show, autojunk=False).get_matching_blocks():
+        for i in range(block.a, block.a + block.size):
+            keep[i] = False
+    return " ".join(word for word, k in zip(mic, keep) if k)
+
+
 def is_echo(heard: str, playing: str) -> bool:
     """True if what the microphone heard is really the show coming out of the speakers."""
     mic, show = normalise(heard), normalise(playing)

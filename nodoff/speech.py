@@ -89,10 +89,13 @@ def understand(transcriber, utterance) -> tuple[intents.Intent | None, str]:
         intent = intents.Intent(intents.UNCLEAR)
     if len(utterance.playing) and float(np.abs(utterance.playing).max()) > 0.003:
         playing, _ = transcriber.text(utterance.playing)
-        if intents.is_echo(said, playing):
+        # The microphone also hears the show. Judge only the words the show did not say.
+        mine = intents.own_words(said, playing)
+        intent = intents.parse(mine)
+        if intent is None:
             return None, said
-        if intent.kind == intents.UNCLEAR and not sure and intents.normalise(playing):
-            return None, said  # garbled remains of the show, not a mumbled answer
+        if intent.kind == intents.UNCLEAR and (not sure or intents.normalise(playing)):
+            return None, said  # remains of the show, not a mumbled answer
     return intent, said
 
 
