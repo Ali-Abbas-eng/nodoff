@@ -107,6 +107,8 @@ window.addEventListener("message", async (event) => {
   const reply = await send("report", { page, state });
   waiting = false;
   setVolume(reply?.duck);
+  // After an update the new copy of this script speaks for the tab, not this one.
+  if (chrome.runtime?.id) window.postMessage({ nodoff: "flow", on: reply?.flow ?? {} }, location.origin);
   if (state && reply?.resume) resume(state, reply.resume);
   else removeOffer();
 });

@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw
 from . import browsers, learn, startup, windows
 from . import engine as e
 from .audio import Listener, microphones
-from .config import HOME, PORT, Store
+from .config import FLOW, HOME, PORT, Store
 from .overlay import Overlay
 from .server import serve
 from .speech import Ears
@@ -291,7 +291,10 @@ class App:
                 position=max(0.0, float(state["position"])), duration=max(0.0, float(state["duration"])),
             )  # fmt: skip
         self.post(self.reported, playback, page)
-        return {"duck": self.duck, "resume": self.bookmark_for(playback, page), "version": self.extension_version}
+        return {
+            "duck": self.duck, "resume": self.bookmark_for(playback, page), "version": self.extension_version,
+            "flow": {name: getattr(self.store.settings, name) for name in FLOW},
+        }  # fmt: skip
 
     def reported(self, playback, page: str) -> None:
         now = self.connected_at = time.monotonic()

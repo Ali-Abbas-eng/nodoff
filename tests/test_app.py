@@ -74,3 +74,11 @@ def test_bookmarks(tmp_path):
     assert Store(tmp_path).bookmarks == {"s1": {"position": 5}}
     Store(tmp_path).clear_bookmark("s1")
     assert json.loads((tmp_path / "bookmarks.json").read_text()) == {}
+
+
+def test_netflix_buttons_can_be_switched_off(tmp_path):
+    Store(tmp_path).save_settings({"next_episode": False})
+    settings = Store(tmp_path).settings
+    assert (settings.still_here, settings.skip_intro, settings.next_episode) == (True, True, False)
+    with pytest.raises(ValueError):
+        settings.update({"skip_intro": "yes"})

@@ -3,6 +3,15 @@ const APP = "http://127.0.0.1:47615";
 const SITES = ["https://www.netflix.com/*", "https://www.youtube.com/*"];
 const VERSION = chrome.runtime.getManifest().version;
 
+// Updating Nodoff updates these files; reloading picks them up without the user.
+// Once per version: if the files are not the new ones, Chrome would disable us for looping.
+async function update(version) {
+  const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+  if (reloadedFor === version) return;
+  await chrome.storage.local.set({ reloadedFor: version });
+  chrome.runtime.reload();
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   fetch(`${APP}/${message.to}`, {
     method: "POST",
@@ -12,8 +21,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   })
     .then((response) => (response.ok ? response.json() : null))
     .then((answer) => {
-      // Updating Nodoff updates these files; reloading picks them up without the user.
-      if (answer?.version && answer.version !== VERSION) chrome.runtime.reload();
+      if (answer?.version && answer.version !== VERSION) update(answer.version);
       reply(answer);
     })
     .catch(() => reply(null)); // the app is not running
@@ -25,6 +33,9 @@ chrome.runtime.onInstalled.addListener(async () => {
   for (const tab of await chrome.tabs.query({ url: SITES })) {
     const target = { tabId: tab.id };
     chrome.scripting.executeScript({ target, files: ["page.js"], world: "MAIN" }).catch(() => {});
+    if (tab.url?.startsWith("https://www.netflix.com/")) {
+      chrome.scripting.executeScript({ target, files: ["flow.js"], world: "MAIN" }).catch(() => {});
+    }
     chrome.scripting.executeScript({ target, files: ["content.js"] }).catch(() => {});
   }
 });

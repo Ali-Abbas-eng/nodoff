@@ -57,6 +57,16 @@ Any key or a mouse movement also counts as yes. If it hears you but can't make o
 
 Double-click the moon to open the window. It has dials for every timing, a ring for the on-duty hours, a chart of when you fell asleep each night (also as a table and a CSV download), a microphone test, and the browser setup.
 
+## Keeping Netflix going
+
+While the app is running, day or night, the extension presses Netflix's own buttons for you:
+
+- "Are you still watching?": it answers yes, so Nodoff is the only one asking.
+- **Skip Intro** and **Skip Recap**.
+- **Next Episode**, as soon as the end credits offer it.
+
+Each has its own switch in the settings. If Nodoff isn't running, it presses nothing, because then nothing would turn the PC off after you fall asleep.
+
 ## Privacy
 
 Everything runs on your computer. Speech is recognised by [Whisper](https://github.com/openai/whisper) large-v3-turbo through [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Nodoff uses the internet only to install.
@@ -90,4 +100,4 @@ Nodoff is not affiliated with Netflix or YouTube. It relies on parts of their we
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). [flow.js](extension/flow.js) uses code from [EndlessFlix](https://github.com/jeed2424/EndlessFlix), also under the [MIT License](extension/ENDLESSFLIX-LICENSE.txt).

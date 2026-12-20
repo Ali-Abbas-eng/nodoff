@@ -10,6 +10,9 @@ HOME = Path(os.environ.get("NODOFF_HOME") or Path(os.environ.get("LOCALAPPDATA",
 PORT = int(os.environ.get("NODOFF_PORT", "47615"))
 
 
+FLOW = ("still_here", "skip_intro", "next_episode")  # Netflix buttons to press for the user
+
+
 @dataclass
 class Settings:
     first_check_min: int = 30
@@ -28,6 +31,9 @@ class Settings:
     smart_first: bool = True  # learn the first check from past nights
     fade: bool = False  # lower the volume slowly once you seem to be asleep
     youtube: bool = True
+    still_here: bool = True
+    skip_intro: bool = True
+    next_episode: bool = True
 
     LIMITS = {
         "first_check_min": (1, 240),
@@ -57,7 +63,7 @@ class Settings:
             elif name == "no_mic":
                 if value not in ("shutdown", "check", "skip"):
                     raise ValueError("no_mic must be shutdown, check or skip")
-            elif name in ("practice", "smart_first", "fade", "youtube"):
+            elif name in ("practice", "smart_first", "fade", "youtube", *FLOW):
                 if not isinstance(value, bool):
                     raise ValueError(f"{name} must be true or false")
             elif not isinstance(value, str) or len(value) > 200:
