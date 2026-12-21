@@ -27,9 +27,14 @@ Run the same command again to update. The extension reloads itself when the app 
 irm https://raw.githubusercontent.com/Ali-Abbas-eng/nodoff/main/uninstall.ps1 | iex
 ```
 
-## Turn it off
+## Turn it on and off
 
-Right-click the moon and choose **Turn off completely**. Nodoff stops at once and no longer starts with Windows. Updating doesn't turn it back on. To use it again, open Nodoff from the Start menu and turn on **Start with Windows** in its settings or the tray menu. For a single night off, choose **Not tonight** instead.
+The Nodoff window opens on one big switch, with a line below it saying what will happen tonight. The Start menu and the moon next to the clock open the same window, and the moon's right-click menu has the same switch.
+
+- **On:** Nodoff works every night during the hours you set, and starts with Windows.
+- **Off:** it doesn't ask, listen, press Netflix's buttons or shut the PC down. It stays off through restarts and updates until you switch it on.
+
+To skip a single night, say "stop asking tonight" when it asks.
 
 ## What you can say
 
@@ -59,13 +64,13 @@ Double-click the moon to open the window. It has dials for every timing, a ring 
 
 ## Keeping Netflix going
 
-While the app is running, day or night, the extension presses Netflix's own buttons for you:
+While Nodoff is on, day or night, the extension presses Netflix's own buttons for you:
 
 - "Are you still watching?": it answers yes, so Nodoff is the only one asking.
 - **Skip Intro** and **Skip Recap**.
 - **Next Episode**, as soon as the end credits offer it.
 
-Each has its own switch in the settings. If Nodoff isn't running, it presses nothing, because then nothing would turn the PC off after you fall asleep.
+Each has its own switch in the settings. If Nodoff is off, it presses nothing, because then nothing would turn the PC off after you fall asleep.
 
 ## Privacy
 

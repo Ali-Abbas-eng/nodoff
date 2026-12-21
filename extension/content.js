@@ -2,7 +2,7 @@
 if (!window.__nodoffContent) {
 window.__nodoffContent = true;
 const page = crypto.randomUUID();
-let ducked = null; // { video, from, factor, to }
+let ducked = null; // the lowered video: { video, from, to }
 let resuming = null; // { id, tries }
 let offer = null; // the "go back" button
 let waiting = false;
@@ -17,21 +17,61 @@ function send(to, body) {
   });
 }
 
+// Sites remember the volume they were last played at. If the PC goes off while the sound is
+// lowered, the lowered level would become the normal one, and drop further every night. So the
+// real level is noted on disk before lowering, and put back the next time a video opens.
+const NOTE = `volume:${location.hostname}`;
+let note; // undefined until read, then { from, to } if an earlier page left the sound lowered
+let noteUntil = 0;
+let userDecides = false; // they changed the volume while it was lowered: leave it to them
+chrome.storage.local.get(NOTE).then((found) => (note = found[NOTE] ?? null), () => (note = null));
+const same = (a, b) => Math.abs(a - b) < 0.015;
+
+function forget() {
+  ducked = null;
+  chrome.storage.local.remove(NOTE);
+}
+
 function setVolume(factor) {
   const video = document.querySelector("video");
-  if (ducked && (!factor || ducked.video !== video)) {
-    // Leave it alone if the user changed the volume meanwhile.
-    if (Math.abs(ducked.video.volume - ducked.to) < 0.01) ducked.video.volume = ducked.from;
-    ducked = null;
+  if (!video || note === undefined) return;
+  if (note) {
+    // The site may take a few seconds to set its remembered volume.
+    noteUntil ||= Date.now() + 15000;
+    if (same(video.volume, note.to)) {
+      ducked = { video, ...note };
+      note = null;
+    } else if (Date.now() > noteUntil) {
+      note = null; // it is something else by now, so that is what they want
+      forget();
+    } else {
+      return;
+    }
   }
-  if (!factor || !video) return;
-  if (ducked && Math.abs(video.volume - ducked.to) >= 0.01) ducked.from = video.volume; // the user changed it
-  if (!ducked) ducked = { video, from: video.volume };
-  if (ducked.factor !== factor || Math.abs(video.volume - ducked.to) >= 0.01) {
-    ducked.factor = factor;
-    ducked.to = ducked.from * factor;
-    video.volume = ducked.to;
+  if (ducked && ducked.video !== video) {
+    // The next episode, in a new player. The real level is still the one from before.
+    ducked.video = video;
+    if (!same(video.volume, ducked.to)) video.volume = ducked.to;
   }
+  if (ducked && !same(video.volume, ducked.to)) {
+    forget();
+    userDecides = true;
+  }
+  if (!factor) {
+    userDecides = false;
+    if (ducked) {
+      video.volume = ducked.from;
+      forget();
+    }
+    return;
+  }
+  if (userDecides) return;
+  const from = ducked?.from ?? video.volume;
+  const to = from * factor;
+  if (ducked && same(ducked.to, to)) return;
+  ducked = { video, from, to };
+  chrome.storage.local.set({ [NOTE]: { from, to } });
+  video.volume = to;
 }
 
 function removeOffer() {
@@ -102,13 +142,14 @@ function resume(state, target) {
 
 window.addEventListener("message", async (event) => {
   if (event.source !== window || event.data?.nodoff !== "state" || waiting) return;
+  if (!chrome.runtime?.id) return; // after an update, the new copy of this script takes over
   const { state } = event.data;
   waiting = true;
   const reply = await send("report", { page, state });
   waiting = false;
+  if (!chrome.runtime?.id) return;
   setVolume(reply?.duck);
-  // After an update the new copy of this script speaks for the tab, not this one.
-  if (chrome.runtime?.id) window.postMessage({ nodoff: "flow", on: reply?.flow ?? {} }, location.origin);
+  window.postMessage({ nodoff: "flow", on: reply?.flow ?? {} }, location.origin);
   if (state && reply?.resume) resume(state, reply.resume);
   else removeOffer();
 });

@@ -15,6 +15,7 @@ FLOW = ("still_here", "skip_intro", "next_episode")  # Netflix buttons to press 
 
 @dataclass
 class Settings:
+    enabled: bool = True  # the on/off switch
     first_check_min: int = 30
     interval_min: int = 20
     bar_seconds: int = 120
@@ -63,7 +64,7 @@ class Settings:
             elif name == "no_mic":
                 if value not in ("shutdown", "check", "skip"):
                     raise ValueError("no_mic must be shutdown, check or skip")
-            elif name in ("practice", "smart_first", "fade", "youtube", *FLOW):
+            elif name in ("enabled", "practice", "smart_first", "fade", "youtube", *FLOW):
                 if not isinstance(value, bool):
                     raise ValueError(f"{name} must be true or false")
             elif not isinstance(value, str) or len(value) > 200:
@@ -111,6 +112,7 @@ class Store:
         self.lock = threading.RLock()
         self.settings = Settings()
         saved = read_json(home / "settings.json", {})
+        self.knows_switch = isinstance(saved, dict) and "enabled" in saved
         for name, value in saved.items() if isinstance(saved, dict) else ():
             try:
                 self.settings.update({name: value})

@@ -257,3 +257,13 @@ def test_skip_tonight_from_the_menu():
     n.engine.resume_tonight()
     n.run(seconds=2)
     assert n.state == WATCHING
+
+
+def test_switched_off_never_starts():
+    n = Night()
+    n.engine.settings.enabled = False
+    n.run(120)
+    assert n.state == IDLE
+    n.engine.settings.enabled = True
+    n.run(seconds=2)
+    assert n.state == WATCHING

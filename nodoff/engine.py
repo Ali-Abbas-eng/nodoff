@@ -211,7 +211,7 @@ class Engine:
     # --- internals ---
 
     def _may_start(self, now: float, wall: datetime) -> bool:
-        if self.quiet_until and wall < self.quiet_until:
+        if not self.settings.enabled or (self.quiet_until and wall < self.quiet_until):
             return False
         self.quiet_until = None
         fresh = now - self.last_report < LOST_AFTER

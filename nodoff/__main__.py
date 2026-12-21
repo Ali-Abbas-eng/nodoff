@@ -7,6 +7,22 @@ from . import windows
 from .config import HOME
 
 
+def ask_to_open() -> None:
+    import time
+    import urllib.request
+
+    from .config import PORT
+
+    windows.let_others_come_forward()
+    own = f"http://127.0.0.1:{PORT}"
+    for _ in range(20):  # the other one may still be starting
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"{own}/api/open", b"{}", {"Origin": own}), timeout=3).close()
+            return
+        except OSError:
+            time.sleep(0.5)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="nodoff", description=__import__("nodoff").__doc__)
     parser.add_argument("--download", action="store_true", help="fetch the speech model and exit")
@@ -23,12 +39,9 @@ def main() -> None:
     handler = logging.handlers.RotatingFileHandler(HOME / "nodoff.log", maxBytes=500_000, backupCount=1, encoding="utf-8")
     logging.basicConfig(handlers=[handler], level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not windows.only_instance():
-        # Opening Nodoff from the Start menu while it runs just shows its window.
+        # Opening Nodoff from the Start menu while it runs does what clicking the moon does.
         if not options.quiet:
-            from .browsers import app_window
-            from .config import PORT
-
-            app_window(f"http://127.0.0.1:{PORT}/")
+            ask_to_open()
         return
     windows.use_real_pixels()
 

@@ -27,6 +27,7 @@ from .speech import Ears
 
 log = logging.getLogger(__name__)
 
+WINDOW_TITLE = r"Nodoff( · \w+)?"
 TRIAL_SECONDS = 30
 MIC_TEST_SECONDS = 90
 FADE_AFTER, FADE_OVER, FADE_TO = 10 * 60, 20 * 60, 0.35  # seconds without a sign of life, and how far
@@ -50,6 +51,8 @@ def icon_image(color: str = "#e8a75a", size: int = 64) -> Image.Image:
 class App:
     def __init__(self, store: Store | None = None, port: int = PORT):
         self.store = store or Store()
+        if not self.store.knows_switch:  # from before there was a switch: "off" was not starting with Windows
+            self.store.save_settings({"enabled": startup.enabled()})
         self.engine = e.Engine(self.store.settings, self.first_minutes)
         self.extension_version = json.loads(browsers.EXTENSION_FOLDER.joinpath("manifest.json").read_text())["version"]
         self.mic_test_until = 0.0
@@ -66,6 +69,7 @@ class App:
         self.duck: float | None = None
         self.off = False
         self.saved_shutdown = False
+        self.opened = 0  # counts requests to see the window, so an open one goes to its first page
 
         self.root = tk.Tk()
         self.root.withdraw()
@@ -76,13 +80,12 @@ class App:
         self.server = serve(self, port)
         self.tray = pystray.Icon("Nodoff", icon_image(), "Nodoff", menu=pystray.Menu(
             pystray.MenuItem("Open Nodoff", lambda: self.open_window(), default=True),
+            pystray.MenuItem("Nodoff is on", lambda: self.switch_from_tray(), checked=lambda _: self.store.settings.enabled),
             pystray.MenuItem("Show me a practice check", lambda: self.post(self.start_trial)),
-            pystray.MenuItem("Not tonight", lambda: self.post(self.toggle_tonight), checked=lambda _: self.skipping),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Start with Windows", lambda: self.toggle_startup(), checked=lambda _: startup.enabled()),
-            pystray.MenuItem("Quit until next time", lambda: self.post(self.quit)),
-            pystray.MenuItem("Turn off completely", lambda: self.post(self.turn_off)),
+            pystray.MenuItem("Quit", lambda: self.post(self.quit)),
         ))  # fmt: skip
+        self.show_switch()
 
     # --- plumbing ---
 
@@ -103,17 +106,34 @@ class App:
         self.server.shutdown()
         self.root.destroy()
 
-    def toggle_startup(self) -> None:
-        startup.disable() if startup.enabled() else startup.enable()
+    def switch(self, on: bool) -> None:
+        """The one on/off switch. Off lasts through restarts; on includes starting with Windows."""
+        self.store.save_settings({"enabled": on})
+        self.post(self.switched)
+        startup.enable() if on else startup.disable()
 
-    def turn_off(self) -> None:
-        """Stop now and stay off, until the user opens Nodoff again."""
-        try:
-            startup.disable()
-        finally:
-            self.quit()
+    def switched(self) -> None:
+        self.engine.resume_tonight()
+        if not self.store.settings.enabled:
+            self.trial_state = ""
+            self.engine.reset_session()
+        self.show_switch()
+
+    def show_switch(self) -> None:
+        on = self.store.settings.enabled
+        self.tray.icon = icon_image() if on else icon_image("#7d818a")
+        self.tray.title = "Nodoff is on" if on else "Nodoff is off"
+        self.tray.update_menu()
+
+    def switch_from_tray(self) -> None:
+        settings = self.store.settings
+        self.switch(not settings.enabled)
+        self.say(f"Nodoff is on, from {settings.night_start} to {settings.night_end}" if settings.enabled else "Nodoff is off")
 
     def open_window(self, page: str = "") -> None:
+        self.opened += 1
+        if windows.raise_window(WINDOW_TITLE):
+            return  # already open: it notices and goes to its first page
         url = f"http://127.0.0.1:{self.port}/{page}"
         if not browsers.app_window(url):
             webbrowser.open(url)
@@ -121,9 +141,6 @@ class App:
     @property
     def skipping(self) -> bool:
         return bool(self.engine.quiet_until and datetime.now() < self.engine.quiet_until)
-
-    def toggle_tonight(self) -> None:
-        self.engine.resume_tonight() if self.skipping else self.engine.skip_tonight(datetime.now())
 
     def first_minutes(self) -> int:
         """The learned time if there is one and the user wants it, otherwise their own."""
@@ -203,7 +220,7 @@ class App:
             else:
                 self.listener.stop()
                 self.ears.unload()
-            self.tray.title = "Nodoff: on duty" if self.engine.on_duty else "Nodoff"
+            self.show_switch()
         # Just before asking, see whether the headset was put on or taken off.
         due = self.engine.next_check - now
         if self.engine.state == e.WATCHING and 0 < due < 15 and now - self.last_refresh > 30:
@@ -293,7 +310,7 @@ class App:
         self.post(self.reported, playback, page)
         return {
             "duck": self.duck, "resume": self.bookmark_for(playback, page), "version": self.extension_version,
-            "flow": {name: getattr(self.store.settings, name) for name in FLOW},
+            "flow": {name: self.store.settings.enabled and getattr(self.store.settings, name) for name in FLOW},
         }  # fmt: skip
 
     def reported(self, playback, page: str) -> None:
@@ -330,7 +347,7 @@ class App:
         extension = {"/report": self.on_report, "/resumed": self.on_resumed}
         page = {
             "/api/settings": self.on_settings, "/api/clear": self.on_clear, "/api/trial": self.on_trial,
-            "/api/tonight": self.on_tonight, "/api/startup": self.on_startup, "/api/off": self.on_off,
+            "/api/tonight": self.on_tonight, "/api/switch": self.on_switch, "/api/open": self.on_open,
             "/api/browser": self.on_browser, "/api/mic": self.on_mic, "/api/welcomed": self.on_welcomed,
         }  # fmt: skip
         reads = {
@@ -351,17 +368,19 @@ class App:
         self.post(self.start_trial)
         return {}
 
-    def on_tonight(self, body: dict) -> dict:
-        wanted = bool(body["skip"])
-        self.post(lambda: self.toggle_tonight() if wanted != self.skipping else None)
+    def on_tonight(self, _body: dict) -> dict:
+        """Take back "stop asking tonight"."""
+        self.post(self.engine.resume_tonight)
         return {}
 
-    def on_startup(self, body: dict) -> dict:
-        startup.enable() if body["on"] else startup.disable()
-        return {"on": startup.enabled()}
+    def on_switch(self, body: dict) -> dict:
+        if not isinstance(body["on"], bool):
+            raise ValueError("on must be true or false")
+        self.switch(body["on"])
+        return {"on": self.store.settings.enabled}
 
-    def on_off(self, _body: dict) -> dict:
-        self.post(self.turn_off)
+    def on_open(self, _body: dict) -> dict:
+        self.open_window()
         return {}
 
     def on_browser(self, body: dict) -> dict:
@@ -391,6 +410,7 @@ class App:
         testing = now < self.mic_test_until
         next_check = self.engine.next_check - now if self.engine.state == e.WATCHING else None
         return {
+            "enabled": self.store.settings.enabled, "opened": self.opened,
             "state": self.engine.state, "connected": now - self.connected_at < 75,
             "next_check": next_check, "skipping": self.skipping,
             "microphone": self.listener.microphone, "hearing": self.listener.ok and self.ears.ready,

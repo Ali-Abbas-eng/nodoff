@@ -319,16 +319,21 @@ function nightItem(n) {
 }
 
 // --- pages ---
+let switching = false; // while the switch is on its way to the app
 function renderTonight() {
   const s = S.settings, night = inNight(s);
-  let eyebrow = s.practice ? "Practice mode is on: the PC won’t shut down" : "", title, lede;
-  if (L.skipping) { title = "Not tonight"; lede = `No checks until ${s.night_end}.`; }
-  else if (L.state === "checking") { title = "Asking now"; lede = "Say yes, or press any key."; }
-  else if (L.state === "undo") { title = "Shutting down"; lede = "Say stop, or press any key, to cancel."; }
-  else if (L.state === "watching" || L.state === "blind") { title = "On duty"; lede = "Nodoff is keeping an eye on things. Sleep well."; }
-  else if (!night) { title = "Off duty"; lede = `Nodoff starts checking at ${s.night_start}, when something is playing.`; }
-  else if (!L.connected) { title = "Waiting for something to play"; lede = "Start Netflix or YouTube in a browser with the Nodoff extension."; }
-  else { title = "Ready"; lede = "Press play and Nodoff starts counting."; }
+  const hours = s.night_start === s.night_end ? "at any time" : `from ${s.night_start} to ${s.night_end}`;
+  const sites = s.youtube ? "Netflix or YouTube" : "Netflix";
+  const eyebrow = L.enabled && s.practice ? "Practice mode is on: the PC won’t shut down" : "";
+  const title = L.enabled ? "Nodoff is on" : "Nodoff is off";
+  let lede;
+  if (L.state === "checking") lede = "It’s asking right now. Say yes, or press any key.";
+  else if (L.state === "undo") lede = "It’s about to shut the PC down. Say stop, or press any key, to cancel.";
+  else if (!L.enabled) lede = "It won’t ask, listen, press Netflix’s buttons or shut the PC down, even after a restart. Switch it on whenever you like.";
+  else if (L.skipping) lede = `You asked it to stop for tonight. It starts again after ${s.night_end}.`;
+  else if (L.state === "watching" || L.state === "blind") lede = `It’s watching over you now, until ${s.night_end}. If you fall asleep, it shuts the PC down.`;
+  else if (!night) lede = `It will work tonight, ${hours}, while ${sites} plays. There’s nothing else you need to do.`;
+  else lede = `It’s working now, ${hours}. Play something on ${sites} and it starts counting.`;
   $("#t-eyebrow").textContent = eyebrow;
   $("#t-title").textContent = title;
   $("#t-lede").textContent = lede;
@@ -341,9 +346,9 @@ function renderTonight() {
     $("#t-last").textContent = last.reason === "no_answer" && last.asked ? `Asleep by ${clockTime(last.asked)}` : REASONS[last.reason] || "";
     $("#t-last-note").textContent = [last.show, last.episode].filter(Boolean).join(", ");
   }
-  const skip = $("#t-skip");
-  skip.setAttribute("aria-pressed", String(Boolean(L.skipping)));
-  skip.textContent = L.skipping ? "Check tonight after all" : "Not tonight";
+  $("#t-resume").hidden = !(L.enabled && L.skipping);
+  if (!switching) $("#power").checked = L.enabled;
+  $("#t-power").classList.toggle("on", L.enabled);
 }
 
 function renderSleep() {
@@ -504,7 +509,6 @@ function bindSettings(root = document) {
 }
 
 function renderSettings() {
-  $("#startup").checked = S.startup;
   $("#st-folder").textContent = `${S.history.length} nights, kept in ${S.folder}. Sound is never saved.`;
 }
 
@@ -523,15 +527,15 @@ function show(page) {
 }
 
 function sideState() {
-  const on = ["watching", "checking", "undo", "blind"].includes(L.state);
-  $("#side-state").replaceChildren(el("span", { class: `dot${on ? " on" : ""}` }), on ? "On duty" : L.skipping ? "Not tonight" : "Off duty");
+  const on = L.enabled && ["watching", "checking", "undo", "blind"].includes(L.state);
+  $("#side-state").replaceChildren(el("span", { class: `dot${on ? " on" : ""}` }), !L.enabled ? "Off" : on ? "On, watching now" : L.skipping ? "On, but not tonight" : "On");
 }
 
 async function refresh() {
   try {
     S = await get("/api/state");
   } catch {
-    document.body.replaceChildren(el("main", {}, el("h1", {}, "Nodoff isn’t running"), el("p", { class: "lede" }, "Open Nodoff from the Start menu, then reload this window.")));
+    gone();
     return false;
   }
   L = { ...L, ...S };
@@ -541,8 +545,19 @@ async function refresh() {
   return true;
 }
 
+// The app has closed. Come back by itself when it does.
+function gone() {
+  document.body.replaceChildren(el("main", {}, el("h1", {}, "Nodoff is closed"), el("p", { class: "lede" }, "Open it from the Start menu and this window comes back.")));
+  S = null;
+  setInterval(() => get("/api/live").then(() => location.replace("/"), () => {}), 1500);
+}
+
 async function tick() {
+  if (!S) return;
+  const opened = L.opened;
   try { L = { ...L, ...(await get("/api/live")) }; } catch { return; }
+  // The user clicked the moon or the Start menu while this window was open.
+  if (L.opened !== opened && $("#welcome").hidden) { location.hash = "#tonight"; show("tonight"); }
   if (S) { renderTonight(); sideState(); }
 }
 
@@ -597,13 +612,21 @@ function welcome() {
 (async () => {
   if (!(await refresh())) return;
   $("#t-trial").onclick = async () => { await post("/api/trial"); toast("The check appears on the screen showing your browser"); };
-  $("#t-skip").onclick = async () => { await post("/api/tonight", { skip: !L.skipping }); setTimeout(tick, 300); };
+  $("#t-resume").onclick = async () => { await post("/api/tonight"); setTimeout(tick, 300); };
+  $("#power").onchange = async (e) => {
+    switching = true;
+    L.enabled = e.target.checked;
+    renderTonight();
+    try { await post("/api/switch", { on: e.target.checked }); }
+    catch { toast("That didn’t work. Try again."); }
+    switching = false;
+    await tick();
+  };
   $("#s-table-toggle").onclick = (e) => {
     const t = $("#s-table"), c = $("#s-chart");
     t.hidden = !t.hidden; c.hidden = !t.hidden;
     e.target.textContent = t.hidden ? "Show as a table" : "Show as a chart";
   };
-  $("#startup").onchange = async (e) => { const r = await post("/api/startup", { on: e.target.checked }); e.target.checked = r.on; toast(r.on ? "Starts with Windows" : "Won’t start with Windows"); };
   const twoStep = (button, label, action) => {
     let armed = 0;
     button.onclick = async () => {
@@ -612,10 +635,6 @@ function welcome() {
     };
   };
   twoStep($("#st-clear"), "Clear history", async () => { await post("/api/clear"); await refresh(); renderSettings(); toast("History cleared"); });
-  twoStep($("#st-off"), "Turn off", async () => {
-    await post("/api/off");
-    document.body.replaceChildren(el("main", {}, el("h1", {}, "Nodoff is off"), el("p", { class: "lede" }, "It won’t start with Windows. Open it from the Start menu to turn it on again.")));
-  });
   micCard(document);
   micList($("#microphone-select"));
   loadBrowsers();
@@ -624,5 +643,5 @@ function welcome() {
   else { $("#app").hidden = false; show(location.hash.slice(1)); }
   setInterval(tick, 1000);
   setInterval(() => { if (!$("#browsers").classList.contains("active") && $("#welcome").hidden) return; loadBrowsers(); }, 2500);
-  setInterval(() => refresh(), 15000);
+  setInterval(() => S && refresh(), 15000);
 })();

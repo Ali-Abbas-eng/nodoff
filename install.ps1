@@ -104,7 +104,7 @@
     }
     if ($turnedOff) {
         Remove-Item $startup
-        Write-Host "`nNodoff is updated, and still turned off. Open it from the Start menu to turn it on." -ForegroundColor Green
+        Write-Host "`nNodoff is updated, and still turned off. Open it from the Start menu and flip its switch to turn it on." -ForegroundColor Green
         return
     }
     Start-Process $pythonw '-m', 'nodoff' -WorkingDirectory $app

@@ -25,8 +25,10 @@
 
     <section id="tonight" class="page">
       <p class="eyebrow" id="t-eyebrow"></p>
-      <h1 id="t-title"></h1>
-      <p class="lede" id="t-lede"></p>
+      <label class="power" id="t-power">
+        <input type="checkbox" role="switch" id="power" aria-describedby="t-lede"><span></span>
+        <div><h1 id="t-title"></h1><p id="t-lede" aria-live="polite"></p></div>
+      </label>
       <div class="cards">
         <div class="card"><h3>Next check</h3><p class="big" id="t-next">–</p><p class="soft" id="t-next-note"></p></div>
         <div class="card"><h3>Playing</h3><p class="big small" id="t-playing">Nothing</p><p class="soft" id="t-episode"></p></div>
@@ -34,7 +36,7 @@
       </div>
       <div class="actions">
         <button class="primary" id="t-trial" type="button">Show me a practice check</button>
-        <button id="t-skip" type="button" aria-pressed="false">Not tonight</button>
+        <button id="t-resume" type="button" hidden>Ask tonight after all</button>
       </div>
     </section>
 
@@ -109,7 +111,6 @@
         <label class="switch"><input type="checkbox" data-setting="practice"><span></span>Practice mode<small>Do everything except shut down</small></label>
         <label class="switch"><input type="checkbox" data-setting="fade"><span></span>Fade the volume as you drift off<small>After 10 minutes without a sign of life, slowly down to a third</small></label>
         <label class="switch"><input type="checkbox" data-setting="youtube"><span></span>Also watch over YouTube</label>
-        <label class="switch"><input type="checkbox" id="startup"><span></span>Start with Windows</label>
         <label class="field">If no microphone works at check time
           <select data-setting="no_mic">
             <option value="shutdown">Shut down on time, without a message</option>
@@ -120,7 +121,6 @@
       </div>
       <div class="card list">
         <div class="row"><div><h3>History</h3><p class="soft" id="st-folder"></p></div><button id="st-clear" type="button">Clear history</button></div>
-        <div class="row"><div><h3>Turn off completely</h3><p class="soft">Stops Nodoff now. It won't start with Windows until you open it again.</p></div><button id="st-off" class="danger" type="button">Turn off</button></div>
       </div>
     </section>
   </main>

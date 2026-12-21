@@ -3,6 +3,7 @@
 import ctypes
 import logging
 import os
+import re
 import subprocess
 import time
 from ctypes import wintypes
@@ -58,6 +59,37 @@ def only_instance() -> bool:
     global _mutex
     _mutex = kernel32.CreateMutexW(None, False, f"Nodoff-{os.environ.get('NODOFF_PORT', '')}")
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def raise_window(title: str) -> bool:
+    """Bring a window to the front, found by a pattern for its whole title."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(window, _):
+        text = ctypes.create_unicode_buffer(200)
+        user32.GetWindowTextW(wintypes.HWND(window), text, 200)
+        if user32.IsWindowVisible(wintypes.HWND(window)) and re.fullmatch(title, text.value):
+            kind = ctypes.create_unicode_buffer(50)
+            user32.GetClassNameW(wintypes.HWND(window), kind, 50)
+            if kind.value.startswith("Chrome_WidgetWin"):  # a browser's, not some folder called Nodoff
+                found.append(window)
+                return False
+        return True
+
+    user32.EnumWindows(look, 0)
+    if not found:
+        return False
+    window = wintypes.HWND(found[0])
+    if user32.IsIconic(window):
+        user32.ShowWindow(window, 9)  # restore
+    user32.SetForegroundWindow(window)
+    return True
+
+
+def let_others_come_forward() -> None:
+    """Only the program the user just started may do this; it passes the right on."""
+    user32.AllowSetForegroundWindow(wintypes.DWORD(0xFFFFFFFF))
 
 
 def stay_on(on: bool) -> None:

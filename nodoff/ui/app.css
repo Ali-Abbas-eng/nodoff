@@ -151,3 +151,15 @@ th { color: var(--soft); font-weight: 600; }
   .cards, .night { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* The on/off switch */
+.power { display: grid; grid-template-columns: 84px 1fr; column-gap: 24px; align-items: center; cursor: pointer; margin-bottom: 26px;
+  padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.power.on { border-color: var(--amber); }
+.power input { position: absolute; opacity: 0; }
+.power span { width: 84px; height: 46px; border-radius: 23px; background: var(--line); position: relative; transition: background .15s; }
+.power span::after { content: ""; position: absolute; left: 6px; top: 6px; width: 34px; height: 34px; border-radius: 50%; background: var(--text); transition: transform .15s; }
+.power input:checked + span { background: var(--amber); }
+.power input:checked + span::after { transform: translateX(38px); background: #1d1409; }
+.power input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 3px; }
+.power p { margin: 0; color: var(--soft); font-size: 16px; }

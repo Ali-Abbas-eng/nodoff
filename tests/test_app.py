@@ -82,3 +82,9 @@ def test_netflix_buttons_can_be_switched_off(tmp_path):
     assert (settings.still_here, settings.skip_intro, settings.next_episode) == (True, True, False)
     with pytest.raises(ValueError):
         settings.update({"skip_intro": "yes"})
+
+
+def test_the_switch_is_remembered(tmp_path):
+    assert not Store(tmp_path).knows_switch
+    Store(tmp_path).save_settings({"enabled": False})
+    assert Store(tmp_path).knows_switch and Store(tmp_path).settings.enabled is False
