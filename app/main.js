@@ -3,6 +3,8 @@
 const { app, BrowserWindow, WebContentsView, Menu, Tray, components, ipcMain, nativeImage, net, protocol, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
+const netflix = require("./netflix");
+const youtube = require("./youtube");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
@@ -22,6 +24,11 @@ app.setAppUserModelId("Drowse");
 app.setPath("userData", path.join(DATA, "browser"));
 
 if (!app.requestSingleInstanceLock()) app.quit();
+if (process.env.DROWSE_TEST_RESOLVE) {
+  // Tests only: send the streaming sites to a fake local copy.
+  app.commandLine.appendSwitch("host-resolver-rules", process.env.DROWSE_TEST_RESOLVE);
+  app.commandLine.appendSwitch("ignore-certificate-errors");
+}
 
 let win = null;
 let tray = null;
@@ -119,6 +126,7 @@ function makeView(name) {
   });
   view.setBackgroundColor("#121419");
   if (site) inject(view);
+  if (name === "netflix") netflix.guard(view, () => { show(null); win?.webContents.send("go", "netflix"); });
   // Links that open a new window stay inside the app, in the same view.
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) view.webContents.loadURL(url);
@@ -203,6 +211,29 @@ ipcMain.handle("kv-get", (_e, key) => ({ [key]: kv[key] }));
 ipcMain.handle("kv-set", (_e, items) => { Object.assign(kv, items); saveKv(); });
 ipcMain.handle("kv-remove", (_e, key) => { delete kv[key]; saveKv(); });
 ipcMain.handle("service-url", () => SERVICE);
+
+ipcMain.handle("youtube-unfinished", async () => {
+  const result = await youtube.readUnfinished(siteSession()).catch((error) => ({ signedIn: null, videos: [], error: error.message }));
+  if (result.signedIn) { kv["youtube:unfinished"] = result; saveKv(); }
+  return result.signedIn === null ? { ...(kv["youtube:unfinished"] ?? { videos: [] }), stale: true } : result;
+});
+
+// Your Netflix: read in the background, kept between starts, refreshed when older than 10 minutes.
+let reading = null;
+ipcMain.handle("netflix-history", async (_e, fresh) => {
+  const saved = kv["netflix:history"];
+  if (saved && !fresh && Date.now() - saved.at < 10 * 60 * 1000) return saved;
+  reading ??= netflix.readHistory(siteSession(), (kv["netflix:art"] ??= {}))
+    .then((result) => {
+      if (result.signedIn) { kv["netflix:history"] = result; saveKv(); }
+      const view = views.get("netflix");
+      if (view) view.__signedIn = result.signedIn;
+      return result;
+    })
+    .catch((error) => ({ signedIn: null, titles: saved?.titles ?? [], error: error.message }))
+    .finally(() => { reading = null; });
+  return saved && !fresh ? { ...saved, refreshing: true } : reading;
+});
 
 app.on("second-instance", () => {
   if (!win) return;

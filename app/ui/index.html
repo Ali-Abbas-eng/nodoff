@@ -11,8 +11,8 @@
   <nav class="side" aria-label="Sections">
     <div class="brand"><img src="moon.svg" alt="" width="26" height="26"><span>Drowse</span></div>
     <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Overview</a>
-    <a href="#netflix" data-page="netflix" data-view="netflix"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18M7 3l10 18"/></svg>Netflix</a>
-    <a href="#youtube" data-page="youtube" data-view="youtube"><svg viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9.5v5l4.5-2.5z"/></svg>YouTube</a>
+    <a href="#netflix" data-page="netflix"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18M7 3l10 18"/></svg>Netflix</a>
+    <a href="#youtube" data-page="youtube"><svg viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9.5v5l4.5-2.5z"/></svg>YouTube</a>
     <p class="group">Sleep</p>
     <a href="#tonight" data-page="tonight" data-embed="tonight"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>Sleep mode</a>
     <a href="#sleep" data-page="sleep" data-embed="sleep"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Your nights</a>
@@ -35,6 +35,22 @@
         <button role="tab" data-tab="youtube" aria-selected="false">YouTube</button>
       </div>
       <div id="shelf" class="shelf" role="tabpanel"></div>
+    </section>
+    <section id="netflix" class="page">
+      <div class="head">
+        <h1>Netflix</h1>
+        <form id="nf-search" class="search" role="search"><input type="search" name="q" placeholder="Search Netflix" aria-label="Search Netflix"><button type="submit">Search</button></form>
+      </div>
+      <p class="lede" id="nf-note">What you’ve watched for at least a minute, newest first. Nothing Netflix suggests.</p>
+      <div id="nf-shelf" class="shelf wide"></div>
+    </section>
+    <section id="youtube" class="page">
+      <div class="head">
+        <h1>YouTube</h1>
+        <form id="yt-search" class="search" role="search"><input type="search" name="q" placeholder="Search YouTube" aria-label="Search YouTube"><button type="submit">Search</button></form>
+      </div>
+      <p class="lede">Videos you started and haven’t finished.</p>
+      <div id="yt-shelf" class="shelf wide"></div>
     </section>
     <div id="stage" class="stage" aria-hidden="true"></div>
   </main>

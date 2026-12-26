@@ -42,3 +42,12 @@ main { position: relative; overflow: hidden; }
 .card small { color: var(--soft); font-size: 13px; }
 .empty { grid-column: 1 / -1; color: var(--soft); background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; padding: 28px; }
 .empty b { color: var(--text); display: block; margin-bottom: 4px; }
+
+.head { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.head h1 { margin: 0; }
+.lede { color: var(--soft); margin: 10px 0 22px; max-width: 70ch; }
+.search { display: flex; gap: 8px; }
+.search input { width: 280px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font: inherit; }
+.button, .search button { background: var(--amber); color: #1d1409; border: 0; border-radius: 8px; padding: 8px 16px; font: 600 14.5px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.shelf.wide { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.empty .button { margin-top: 12px; }

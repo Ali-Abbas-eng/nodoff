@@ -9,6 +9,8 @@ const el = (tag, attrs = {}, ...kids) => {
 let SERVICE = "";
 let tab = "continue";
 let state = null;
+let youtubeVideos = null; // null until read, false when signed out
+let netflixTitles = null; // null until read; then the cards for your Netflix
 
 function clock(seconds) {
   const s = Math.floor(seconds), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
@@ -22,6 +24,7 @@ function sendBounds() {
 }
 
 async function go(page) {
+  page = page.replace(/-playing$/, "");
   const link = document.querySelector(`.side a[data-page="${page}"]`) ?? document.querySelector('.side a[data-page="overview"]');
   page = link.dataset.page;
   for (const a of document.querySelectorAll(".side a")) a.toggleAttribute("aria-current", a === link);
@@ -30,6 +33,8 @@ async function go(page) {
   if (link.dataset.view) await window.drowse.show(link.dataset.view);
   else if (link.dataset.embed) await window.drowse.show("settings", `${SERVICE}/?embedded#${link.dataset.embed}`);
   else { await window.drowse.show(null); renderShelf(); }
+  if (page === "netflix") loadNetflix();
+  if (page === "youtube") loadYoutube();
   sendBounds();
 }
 
@@ -39,8 +44,66 @@ function watchCard(mark) {
   const card = el("button", { class: "card", type: "button" },
     el("div", { class: "art" }, youtube ? "YouTube" : "Netflix"),
     el("div", { class: "body" }, el("b", {}, mark.show || "Untitled"), el("small", {}, [mark.episode, `fell asleep at ${clock(mark.position)}`].filter(Boolean).join(" · "))));
-  card.onclick = () => { location.hash = youtube ? "#youtube" : "#netflix"; window.drowse.show(youtube ? "youtube" : "netflix", url); };
+  card.onclick = () => watch(youtube ? "youtube" : "netflix", url);
   return card;
+}
+
+function watch(site, url) {
+  location.hash = `#${site}-playing`;
+  for (const a of document.querySelectorAll(".side a")) a.toggleAttribute("aria-current", a.dataset.page === site);
+  document.querySelector(`.side a[data-page="${site}"]`)?.setAttribute("aria-current", "page");
+  window.drowse.show(site, url);
+}
+
+function netflixCard(t) {
+  const card = el("button", { class: "card", type: "button" },
+    el("div", { class: "art", style: t.art ? `background-image:url("${t.art}")` : null }, t.art ? "" : t.title),
+    el("div", { class: "body" }, el("b", {}, t.title), el("small", {}, t.kind === "show" ? t.episode || "TV show" : [t.year, "Film"].filter(Boolean).join(" · "))));
+  card.onclick = () => watch("netflix", `https://www.netflix.com/watch/${t.watchId}`);
+  return card;
+}
+
+function netflixCards() {
+  const empty = (title, text, action) => el("div", { class: "empty" }, el("b", {}, title), text, action);
+  if (netflixTitles === null) return [empty("Reading your Netflix…", "This takes a few seconds the first time.")];
+  if (netflixTitles === false) {
+    const signIn = el("button", { class: "button", type: "button" }, "Sign in to Netflix");
+    signIn.onclick = () => watch("netflix", "https://www.netflix.com/login");
+    return [empty("Sign in to Netflix", "Sign in once, inside Drowse. Your password goes only to Netflix.", signIn)];
+  }
+  return netflixTitles.length ? netflixTitles.map(netflixCard) : [empty("Nothing watched yet", "Search for something to watch. Anything you watch for a minute appears here.")];
+}
+
+async function loadNetflix(fresh) {
+  const result = await window.drowse.netflixHistory(fresh);
+  netflixTitles = result.signedIn === false ? false : result.titles ?? [];
+  $("#nf-shelf").replaceChildren(...netflixCards());
+  if (tab === "netflix") renderShelf();
+  if (result.refreshing) setTimeout(() => loadNetflix(true), 100);
+}
+
+function youtubeCards() {
+  const empty = (title, text, action) => el("div", { class: "empty" }, el("b", {}, title), text, action);
+  if (youtubeVideos === null) return [empty("Reading your YouTube…", "")];
+  if (youtubeVideos === false) {
+    const signIn = el("button", { class: "button", type: "button" }, "Sign in to YouTube");
+    signIn.onclick = () => watch("youtube", "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Ffeed%2Fhistory");
+    return [empty("Sign in to YouTube", "Sign in once, inside Drowse, so it can see which videos you haven’t finished.", signIn)];
+  }
+  return youtubeVideos.length ? youtubeVideos.map((v) => {
+    const card = el("button", { class: "card", type: "button" },
+      el("div", { class: "art", style: `background-image:url("${v.art}")` }),
+      el("div", { class: "body" }, el("b", {}, v.title), el("small", {}, `${v.channel} · ${Math.round(v.percent)}% watched`)));
+    card.onclick = () => watch("youtube", `https://www.youtube.com/watch?v=${v.id}`);
+    return card;
+  }) : [empty("Nothing unfinished", "Videos you stop partway through appear here.")];
+}
+
+async function loadYoutube() {
+  const result = await window.drowse.youtubeUnfinished();
+  youtubeVideos = result.signedIn === false ? false : result.videos ?? [];
+  $("#yt-shelf").replaceChildren(...youtubeCards());
+  if (tab === "youtube") renderShelf();
 }
 
 function renderShelf() {
@@ -51,8 +114,8 @@ function renderShelf() {
     continue: marks.length ? marks.map(watchCard) : [empty("Nothing to continue", "When you fall asleep watching something, it appears here, ready to pick up from where you dozed off.")],
     movies: [empty("Your Proton Drive library", "Movies from the Library folder on your Proton Drive will appear here.")],
     shows: [empty("Your Proton Drive library", "TV shows from the Library folder on your Proton Drive will appear here.")],
-    netflix: [empty("Netflix", "Everything you've watched for at least a minute on Netflix will appear here, and nothing Netflix suggests.")],
-    youtube: [empty("YouTube", "Videos you started and haven't finished will appear here.")],
+    netflix: netflixCards(),
+    youtube: youtubeCards(),
   }[tab];
   shelf.replaceChildren(...content);
 }
@@ -70,13 +133,27 @@ async function refresh() {
 for (const button of document.querySelectorAll(".tabs button")) {
   button.onclick = () => {
     tab = button.dataset.tab;
+    if (tab === "netflix" && netflixTitles === null) loadNetflix();
+    if (tab === "youtube" && youtubeVideos === null) loadYoutube();
     for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b === button));
     renderShelf();
   };
 }
 $("#sleep-pill").onclick = () => { location.hash = "#tonight"; };
 window.drowse.onFullScreen((on) => { document.documentElement.classList.toggle("full", on); setTimeout(sendBounds, 50); });
-addEventListener("hashchange", () => go(location.hash.slice(1)));
+$("#nf-search").onsubmit = (event) => {
+  event.preventDefault();
+  const q = new FormData(event.target).get("q").trim();
+  if (q) watch("netflix", `https://www.netflix.com/search?q=${encodeURIComponent(q)}`);
+};
+$("#yt-search").onsubmit = (event) => {
+  event.preventDefault();
+  const q = new FormData(event.target).get("q").trim();
+  if (q) watch("youtube", `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
+};
+window.drowse.onGo((page) => { location.hash = `#${page}`; go(page); loadNetflix(true); });
+// "#netflix-playing": the Netflix view is on screen; the sidebar still shows where you are.
+addEventListener("hashchange", () => { if (!location.hash.endsWith("-playing")) go(location.hash.slice(1)); });
 new ResizeObserver(sendBounds).observe($("#stage"));
 
 (async () => {
