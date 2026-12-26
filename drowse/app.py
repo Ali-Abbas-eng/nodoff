@@ -14,10 +14,8 @@ import webbrowser
 from dataclasses import asdict
 from datetime import datetime
 
-import pystray
-from PIL import Image, ImageDraw
 
-from . import browsers, learn, startup, windows
+from . import browsers, learn, windows
 from . import engine as e
 from .audio import Listener, microphones
 from .config import FLOW, HOME, PORT, Store
@@ -27,7 +25,6 @@ from .speech import Ears
 
 log = logging.getLogger(__name__)
 
-WINDOW_TITLE = r"Nodoff( · \w+)?"
 TRIAL_SECONDS = 30
 MIC_TEST_SECONDS = 90
 FADE_AFTER, FADE_OVER, FADE_TO = 10 * 60, 20 * 60, 0.35  # seconds without a sign of life, and how far
@@ -38,21 +35,9 @@ UNDO_TEXT = {
 }
 
 
-def icon_image(color: str = "#e8a75a", size: int = 64) -> Image.Image:
-    """A crescent moon."""
-    big = size * 4
-    image = Image.new("RGBA", (big, big))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((big * 0.08, big * 0.08, big * 0.92, big * 0.92), fill=color)
-    draw.ellipse((big * 0.34, big * -0.02, big * 1.06, big * 0.70), fill=(0, 0, 0, 0))
-    return image.resize((size, size), Image.Resampling.LANCZOS)
-
-
 class App:
     def __init__(self, store: Store | None = None, port: int = PORT):
         self.store = store or Store()
-        if not self.store.knows_switch:  # from before there was a switch: "off" was not starting with Windows
-            self.store.save_settings({"enabled": startup.enabled()})
         self.engine = e.Engine(self.store.settings, self.first_minutes)
         self.extension_version = json.loads(browsers.EXTENSION_FOLDER.joinpath("manifest.json").read_text())["version"]
         self.mic_test_until = 0.0
@@ -78,14 +63,6 @@ class App:
         self.ears = Ears(lambda intent, said: self.post(self.engine_heard, intent, said))
         self.listener = Listener(self.ears.hear, lambda: self.store.settings.microphone)
         self.server = serve(self, port)
-        self.tray = pystray.Icon("Nodoff", icon_image(), "Nodoff", menu=pystray.Menu(
-            pystray.MenuItem("Open Nodoff", lambda: self.open_window(), default=True),
-            pystray.MenuItem("Nodoff is on", lambda: self.switch_from_tray(), checked=lambda _: self.store.settings.enabled),
-            pystray.MenuItem("Show me a practice check", lambda: self.post(self.start_trial)),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", lambda: self.post(self.quit)),
-        ))  # fmt: skip
-        self.show_switch()
 
     # --- plumbing ---
 
@@ -93,7 +70,6 @@ class App:
         self.events.put((call, args))
 
     def run(self) -> None:
-        self.tray.run_detached()
         self.root.after(100, self.loop)
         self.root.mainloop()
 
@@ -102,41 +78,22 @@ class App:
         windows.stay_on(False)
         self.listener.stop()
         self.ears.unload()
-        self.tray.stop()
         self.server.shutdown()
         self.root.destroy()
 
     def switch(self, on: bool) -> None:
-        """The one on/off switch. Off lasts through restarts; on includes starting with Windows."""
+        """Sleep mode on or off. Off lasts until switched on again."""
         self.store.save_settings({"enabled": on})
         self.post(self.switched)
-        startup.enable() if on else startup.disable()
 
     def switched(self) -> None:
         self.engine.resume_tonight()
         if not self.store.settings.enabled:
             self.trial_state = ""
             self.engine.reset_session()
-        self.show_switch()
-
-    def show_switch(self) -> None:
-        on = self.store.settings.enabled
-        self.tray.icon = icon_image() if on else icon_image("#7d818a")
-        self.tray.title = "Nodoff is on" if on else "Nodoff is off"
-        self.tray.update_menu()
-
-    def switch_from_tray(self) -> None:
-        settings = self.store.settings
-        self.switch(not settings.enabled)
-        self.say(f"Nodoff is on, from {settings.night_start} to {settings.night_end}" if settings.enabled else "Nodoff is off")
 
     def open_window(self, page: str = "") -> None:
-        self.opened += 1
-        if windows.raise_window(WINDOW_TITLE):
-            return  # already open: it notices and goes to its first page
-        url = f"http://127.0.0.1:{self.port}/{page}"
-        if not browsers.app_window(url):
-            webbrowser.open(url)
+        self.opened += 1  # the Drowse app shows its window; open settings pages go to their first page
 
     @property
     def skipping(self) -> bool:
@@ -191,9 +148,6 @@ class App:
         self.prepare(now)
         self.duck = self.volume(wall)
         self.draw(now, hearing)
-        if self.engine.state == e.WATCHING and not self.engine.after_episode:
-            left = max(0, round((self.engine.next_check - now) / 60))
-            self.tray.title = f"Nodoff: next check in {left} min" if left else "Nodoff: checking soon"
 
     def volume(self, wall: datetime) -> float | None:
         """How much to turn the show down: during a check, and as you drift off if wanted."""
@@ -220,7 +174,6 @@ class App:
             else:
                 self.listener.stop()
                 self.ears.unload()
-            self.show_switch()
         # Just before asking, see whether the headset was put on or taken off.
         due = self.engine.next_check - now
         if self.engine.state == e.WATCHING and 0 < due < 15 and now - self.last_refresh > 30:
@@ -343,7 +296,7 @@ class App:
         return {}
 
     def routes(self) -> tuple[dict, dict, dict]:
-        """What the extension may call, what the Nodoff window may call, and what it may read."""
+        """What the extension may call, what the Drowse window may call, and what it may read."""
         extension = {"/report": self.on_report, "/resumed": self.on_resumed}
         page = {
             "/api/settings": self.on_settings, "/api/clear": self.on_clear, "/api/trial": self.on_trial,
@@ -424,10 +377,16 @@ class App:
             history = list(self.store.history[-120:])
         return {
             **self.live(), "settings": asdict(self.store.settings), "history": history,
-            "learned": learn.estimate(history), "first": self.first_minutes(), "startup": startup.enabled(),
+            "learned": learn.estimate(history), "first": self.first_minutes(),
             "folder": str(HOME), "extension": str(browsers.EXTENSION_FOLDER.resolve()),
-            "welcomed": (HOME / "welcomed").exists(),
+            "welcomed": (HOME / "welcomed").exists(), "bookmarks": self.bookmarks(),
         }  # fmt: skip
+
+    def bookmarks(self) -> list[dict]:
+        """Where you fell asleep, newest first, for the Drowse app's overview."""
+        with self.store.lock:
+            marks = [{k: v for k, v in m.items() if k != "page"} for m in self.store.bookmarks.values()]
+        return sorted(marks, key=lambda m: m.get("saved") or "", reverse=True)
 
     def nights_csv(self) -> tuple[bytes, str]:
         out = io.StringIO()

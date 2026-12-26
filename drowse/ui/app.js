@@ -1,5 +1,5 @@
 "use strict";
-// The Nodoff window. Plain JavaScript; it talks only to the app on this computer.
+// The Drowse window. Plain JavaScript; it talks only to the app on this computer.
 
 const $ = (s, root = document) => root.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
@@ -25,6 +25,9 @@ const post = async (path, body = {}) => {
   return answer;
 };
 
+// Inside the Drowse app: one page at a time, chosen by the app, without this sidebar.
+const EMBEDDED = new URLSearchParams(location.search).has("embedded");
+if (EMBEDDED) document.documentElement.classList.add("embedded");
 let S = null; // full state
 let L = {}; // live state
 let browserList = [];
@@ -179,7 +182,7 @@ function knobs(root) {
   if (note) {
     note.textContent = learned.minutes
       ? `You usually fall asleep about ${learned.minutes} minutes in, going by your last ${learned.nights} nights. The first check goes there: half the time you'll still be awake to answer it, half the time you'll already be asleep, and each night sharpens the estimate.`
-      : `Nodoff learns once it has ${learned.needed || 3} nights where you fell asleep; ${learned.nights || 0} so far. Until then it uses the dial below.`;
+      : `Drowse learns once it has ${learned.needed || 3} nights where you fell asleep; ${learned.nights || 0} so far. Until then it uses the dial below.`;
   }
 }
 
@@ -325,11 +328,11 @@ function renderTonight() {
   const hours = s.night_start === s.night_end ? "at any time" : `from ${s.night_start} to ${s.night_end}`;
   const sites = s.youtube ? "Netflix or YouTube" : "Netflix";
   const eyebrow = L.enabled && s.practice ? "Practice mode is on: the PC won’t shut down" : "";
-  const title = L.enabled ? "Nodoff is on" : "Nodoff is off";
+  const title = L.enabled ? "Sleep mode is on" : "Sleep mode is off";
   let lede;
   if (L.state === "checking") lede = "It’s asking right now. Say yes, or press any key.";
   else if (L.state === "undo") lede = "It’s about to shut the PC down. Say stop, or press any key, to cancel.";
-  else if (!L.enabled) lede = "It won’t ask, listen, press Netflix’s buttons or shut the PC down, even after a restart. Switch it on whenever you like.";
+  else if (!L.enabled) lede = "Watch with no limits: it won’t ask, listen or shut the PC down until you switch it on again.";
   else if (L.skipping) lede = `You asked it to stop for tonight. It starts again after ${s.night_end}.`;
   else if (L.state === "watching" || L.state === "blind") lede = `It’s watching over you now, until ${s.night_end}. If you fall asleep, it shuts the PC down.`;
   else if (!night) lede = `It will work tonight, ${hours}, while ${sites} plays. There’s nothing else you need to do.`;
@@ -356,7 +359,7 @@ function renderSleep() {
   const reference = S.settings.smart_first && learned.minutes ? learned.minutes : null;
   $("#s-lede").textContent = learned.minutes
     ? `Usually about ${learned.minutes} minutes after you start watching, going by ${learned.nights} nights.`
-    : `After ${learned.needed || 3} nights Nodoff knows your rhythm and times the first check to match.`;
+    : `After ${learned.needed || 3} nights Drowse knows your rhythm and times the first check to match.`;
   chart($("#s-chart"), learned.points || [], reference);
   table($("#s-table"), learned.points || []);
   const items = [...S.history].reverse().map(nightItem);
@@ -379,8 +382,8 @@ function browserCard(b, container) {
     el("div", { class: "grow" }, el("div", { class: "name" }, b.name), b.supported ? pills : el("span", { class: "pill" }, "Not supported")),
     b.supported && missing ? el("button", { class: "primary", type: "button", onclick: () => connect(b, card) }, `Add to ${b.name.replace("Google ", "").replace("Microsoft ", "")}`) : null);
   card.append(top);
-  if (!b.supported) card.append(el("p", { class: "soft", style: "margin:10px 0 0" }, "Firefox only accepts extensions that Mozilla has signed, so Nodoff can’t work in it. Watch in another browser on nights you want Nodoff."));
-  if (profiles.some((p) => p.state === "off")) card.append(el("p", { class: "soft", style: "margin:10px 0 0" }, `Turn on “Nodoff for Netflix” at ${b.page}.`));
+  if (!b.supported) card.append(el("p", { class: "soft", style: "margin:10px 0 0" }, "Firefox only accepts extensions that Mozilla has signed, so Drowse can’t work in it. Watch in another browser on nights you want Drowse."));
+  if (profiles.some((p) => p.state === "off")) card.append(el("p", { class: "soft", style: "margin:10px 0 0" }, `Turn on “Drowse for Netflix” at ${b.page}.`));
   if (container.dataset.open === b.id && missing) card.append(guide(b));
   return card;
 }
@@ -438,7 +441,7 @@ function banner() {
     box.replaceChildren(el("span", {}, `Voice recognition isn’t working: ${L.problem}. A key or the mouse still answers.`));
   } else if (browserList.length && !connected) {
     box.className = "banner";
-    box.replaceChildren(el("span", {}, "Nodoff isn’t in any browser yet, so it can’t see what’s playing."), el("button", { class: "primary", type: "button", onclick: () => (location.hash = "#browsers") }, "Add it"));
+    box.replaceChildren(el("span", {}, "Drowse isn’t in any browser yet, so it can’t see what’s playing."), el("button", { class: "primary", type: "button", onclick: () => (location.hash = "#browsers") }, "Add it"));
   } else {
     box.hidden = true;
     return;
@@ -523,7 +526,7 @@ function show(page) {
   if (page === "timing") knobs(document);
   if (page === "sleep") renderSleep();
   if (page === "settings") { ring($("#ring")); renderSettings(); }
-  document.title = `Nodoff · ${page[0].toUpperCase()}${page.slice(1)}`;
+  document.title = `Drowse · ${page[0].toUpperCase()}${page.slice(1)}`;
 }
 
 function sideState() {
@@ -547,7 +550,7 @@ async function refresh() {
 
 // The app has closed. Come back by itself when it does.
 function gone() {
-  document.body.replaceChildren(el("main", {}, el("h1", {}, "Nodoff is closed"), el("p", { class: "lede" }, "Open it from the Start menu and this window comes back.")));
+  document.body.replaceChildren(el("main", {}, el("h1", {}, "Drowse is closed"), el("p", { class: "lede" }, "Open it from the Start menu and this window comes back.")));
   S = null;
   setInterval(() => get("/api/live").then(() => location.replace("/"), () => {}), 1500);
 }
@@ -557,7 +560,7 @@ async function tick() {
   const opened = L.opened;
   try { L = { ...L, ...(await get("/api/live")) }; } catch { return; }
   // The user clicked the moon or the Start menu while this window was open.
-  if (L.opened !== opened && $("#welcome").hidden) { location.hash = "#tonight"; show("tonight"); }
+  if (L.opened !== opened && $("#welcome").hidden && !EMBEDDED) { location.hash = "#tonight"; show("tonight"); }
   if (S) { renderTonight(); sideState(); }
 }
 
@@ -569,7 +572,7 @@ function welcome() {
     () => {
       const list = el("div", { class: "browser-list" });
       setTimeout(loadBrowsers);
-      return [el("h1", {}, "Add Nodoff to your browser"),
+      return [el("h1", {}, "Add Drowse to your browser"),
         el("p", { class: "lede" }, "So it can see what you’re watching. Add it to every browser you watch Netflix or YouTube in. You can come back to this later."), list];
     },
     () => {
@@ -585,7 +588,7 @@ function welcome() {
     () => {
       const grid = el("div", { class: "knobs" }, el("div", { class: "knob-wrap", "data-k": "first" }), el("div", { class: "knob-wrap", "data-k": "interval" }), el("div", { class: "knob-wrap", "data-k": "answer" }));
       setTimeout(() => knobs(grid));
-      return [el("h1", {}, "When should it ask?"), el("p", { class: "lede" }, "Once it has seen three of your nights, Nodoff times the first check by itself. You can change all of this later."), grid];
+      return [el("h1", {}, "When should it ask?"), el("p", { class: "lede" }, "Once it has seen three of your nights, Drowse times the first check by itself. You can change all of this later."), grid];
     },
   ];
   let at = 0;

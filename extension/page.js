@@ -1,8 +1,8 @@
 // Runs inside the site's own page. On Netflix only its player object can seek safely:
 // moving the <video> element directly makes Netflix stop with an error.
 (() => {
-  if (window.__nodoff) return; // already running in this tab
-  window.__nodoff = true;
+  if (window.__drowse) return; // already running in this tab
+  window.__drowse = true;
   const youtube = location.hostname.endsWith("youtube.com");
   const shows = new Map(); // movie id -> { showId, show, episode }, or a promise of it
   let lastSent = 0;
@@ -101,11 +101,11 @@
 
   function send() {
     lastSent = Date.now();
-    window.postMessage({ nodoff: "state", state: read() }, location.origin);
+    window.postMessage({ drowse: "state", state: read() }, location.origin);
   }
 
   window.addEventListener("message", (event) => {
-    if (event.source !== window || event.data?.nodoff !== "seek") return;
+    if (event.source !== window || event.data?.drowse !== "seek") return;
     if (youtube) {
       const video = document.querySelector("video");
       if (video) video.currentTime = event.data.seconds;
@@ -119,5 +119,5 @@
   setInterval(send, 1000);
   document.addEventListener("timeupdate", () => Date.now() - lastSent > 1000 && send(), true);
   for (const name of ["play", "pause", "ended", "emptied"]) document.addEventListener(name, send, true);
-  window.addEventListener("pagehide", () => window.postMessage({ nodoff: "state", state: null }, location.origin));
+  window.addEventListener("pagehide", () => window.postMessage({ drowse: "state", state: null }, location.origin));
 })();

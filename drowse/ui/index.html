@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nodoff</title>
+<title>Drowse</title>
 <link rel="icon" href="/ui/moon.svg">
 <link rel="stylesheet" href="/ui/app.css">
 </head>
 <body>
 <div id="app" class="app" hidden>
   <nav class="side" aria-label="Sections">
-    <div class="brand"><img src="/ui/moon.svg" alt="" width="26" height="26"><span>Nodoff</span></div>
+    <div class="brand"><img src="/ui/moon.svg" alt="" width="26" height="26"><span>Drowse</span></div>
     <a href="#tonight" data-page="tonight"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>Tonight</a>
     <a href="#sleep" data-page="sleep"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Sleep</a>
     <a href="#timing" data-page="timing"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Timing</a>
@@ -54,7 +54,7 @@
       </div>
       <h2>Every night</h2>
       <ol id="s-nights" class="nights"></ol>
-      <div class="actions"><a class="button" href="/api/nights.csv" download="nodoff-nights.csv">Download as a spreadsheet</a></div>
+      <div class="actions"><a class="button" href="/api/nights.csv" download="drowse-nights.csv">Download as a spreadsheet</a></div>
     </section>
 
     <section id="timing" class="page">
@@ -75,13 +75,13 @@
 
     <section id="browsers" class="page">
       <h1>Browsers</h1>
-      <p class="lede">Nodoff needs its small extension in the browser you watch in. Browsers don't let other programs add one, so it takes three clicks in each, once. Afterwards it updates by itself.</p>
+      <p class="lede">Drowse needs its small extension in the browser you watch in. Browsers don't let other programs add one, so it takes three clicks in each, once. Afterwards it updates by itself.</p>
       <div id="b-list" class="browser-list"></div>
     </section>
 
     <section id="microphone" class="page">
       <h1>Microphone</h1>
-      <p class="lede">Nodoff listens only while it's on duty, or while you test here. Sound is never saved or sent anywhere.</p>
+      <p class="lede">Drowse listens only while it's on duty, or while you test here. Sound is never saved or sent anywhere.</p>
       <div class="card">
         <label class="field">Microphone
           <select id="microphone-select" data-setting="microphone"><option value="auto">Automatic: a headset when it's on, otherwise the laptop's</option></select>
@@ -98,12 +98,12 @@
     <section id="settings" class="page">
       <h1>Settings</h1>
       <div class="card night">
-        <div><h3>On duty</h3><p class="soft">Nodoff only checks during these hours, while something plays. Drag the two handles.</p></div>
+        <div><h3>On duty</h3><p class="soft">Drowse only checks during these hours, while something plays. Drag the two handles.</p></div>
         <div id="ring" class="ring"></div>
       </div>
       <div class="card list">
         <h3>Keep Netflix going</h3>
-        <label class="switch"><input type="checkbox" data-setting="still_here"><span></span>Answer Netflix’s “Are you still watching?”<small>Nodoff still asks you itself while it’s on duty</small></label>
+        <label class="switch"><input type="checkbox" data-setting="still_here"><span></span>Answer Netflix’s “Are you still watching?”<small>Drowse still asks you itself while it’s on duty</small></label>
         <label class="switch"><input type="checkbox" data-setting="skip_intro"><span></span>Skip intros and recaps</label>
         <label class="switch"><input type="checkbox" data-setting="next_episode"><span></span>Go straight to the next episode<small>Skips the end credits</small></label>
       </div>

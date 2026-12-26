@@ -1,37 +1,37 @@
-# Nodoff
+# Drowse
 
 For people who fall asleep to Netflix (or YouTube).
 
-At night, Nodoff quietly asks "Still watching?" in a thin strip along the bottom of the screen. The show keeps playing. Say **yes** and it leaves you alone for a while. If the bar crosses the screen and you haven't answered, you're asleep, so it shuts the PC down. The next time you open that show, it continues from the moment it asked.
+At night, Drowse quietly asks "Still watching?" in a thin strip along the bottom of the screen. The show keeps playing. Say **yes** and it leaves you alone for a while. If the bar crosses the screen and you haven't answered, you're asleep, so it shuts the PC down. The next time you open that show, it continues from the moment it asked.
 
 > [!WARNING]
-> Nodoff shuts Windows down by force. **Unsaved work in other programs is lost.** Turn on practice mode in the settings to try everything without a shutdown.
+> Drowse shuts Windows down by force. **Unsaved work in other programs is lost.** Turn on practice mode in the settings to try everything without a shutdown.
 
 ## Install
 
 You need Windows 10 or 11, and a Chromium browser: Vivaldi, Chrome, Edge, Brave, Opera or Chromium. Firefox isn't supported. Paste this into PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/Ali-Abbas-eng/nodoff/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Ali-Abbas-eng/drowse/main/install.ps1 | iex
 ```
 
 With an NVIDIA graphics card it takes about 4 GB of disk space. Without one it uses a smaller speech model on the processor.
 
-When it finishes, the Nodoff window opens. It finds every browser on the PC and, for each one, opens its extensions page and walks you through the three clicks browsers require (they don't let installers add extensions by themselves). Each card turns green once the extension is in. Then it lets you test the microphone and set the timing.
+When it finishes, the Drowse window opens. It finds every browser on the PC and, for each one, opens its extensions page and walks you through the three clicks browsers require (they don't let installers add extensions by themselves). Each card turns green once the extension is in. Then it lets you test the microphone and set the timing.
 
 To see it work, right-click the moon next to the clock and choose **Show me a practice check**.
 
 Run the same command again to update. The extension reloads itself when the app changes. To remove everything:
 
 ```powershell
-irm https://raw.githubusercontent.com/Ali-Abbas-eng/nodoff/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/Ali-Abbas-eng/drowse/main/uninstall.ps1 | iex
 ```
 
 ## Turn it on and off
 
-The Nodoff window opens on one big switch, with a line below it saying what will happen tonight. The Start menu and the moon next to the clock open the same window, and the moon's right-click menu has the same switch.
+The Drowse window opens on one big switch, with a line below it saying what will happen tonight. The Start menu and the moon next to the clock open the same window, and the moon's right-click menu has the same switch.
 
-- **On:** Nodoff works every night during the hours you set, and starts with Windows.
+- **On:** Drowse works every night during the hours you set, and starts with Windows.
 - **Off:** it doesn't ask, listen, press Netflix's buttons or shut the PC down. It stays off through restarts and updates until you switch it on.
 
 To skip a single night, say "stop asking tonight" when it asks.
@@ -45,7 +45,7 @@ To skip a single night, say "stop asking tonight" when it asks.
 | "After this episode" | Shuts down when the episode ends |
 | "Stop asking tonight" | Leaves you alone until the next night |
 | "No", "good night" | Shuts down after 10 seconds |
-| "Shut down now" | The same, and works at any time while Nodoff is on duty |
+| "Shut down now" | The same, and works at any time while Drowse is on duty |
 | "Stop", "wait" | Cancels a 10-second countdown |
 
 Any key or a mouse movement also counts as yes. If it hears you but can't make out the words, you get one extra minute, once per check.
@@ -64,32 +64,32 @@ Double-click the moon to open the window. It has dials for every timing, a ring 
 
 ## Keeping Netflix going
 
-While Nodoff is on, day or night, the extension presses Netflix's own buttons for you:
+While Drowse is on, day or night, the extension presses Netflix's own buttons for you:
 
-- "Are you still watching?": it answers yes, so Nodoff is the only one asking.
+- "Are you still watching?": it answers yes, so Drowse is the only one asking.
 - **Skip Intro** and **Skip Recap**.
 - **Next Episode**, as soon as the end credits offer it.
 
-Each has its own switch in the settings. If Nodoff is off, it presses nothing, because then nothing would turn the PC off after you fall asleep.
+Each has its own switch in the settings. If Drowse is off, it presses nothing, because then nothing would turn the PC off after you fall asleep.
 
 ## Privacy
 
-Everything runs on your computer. Speech is recognised by [Whisper](https://github.com/openai/whisper) large-v3-turbo through [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Nodoff uses the internet only to install.
+Everything runs on your computer. Speech is recognised by [Whisper](https://github.com/openai/whisper) large-v3-turbo through [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Drowse uses the internet only to install.
 
-The microphone is on only while Nodoff is on duty. Sound stays in memory for a few seconds and is never saved, and neither are the words it hears. Nodoff also listens to what the PC itself is playing and ignores those words, so an actor's "yes" doesn't count as yours.
+The microphone is on only while Drowse is on duty. Sound stays in memory for a few seconds and is never saved, and neither are the words it hears. Drowse also listens to what the PC itself is playing and ignores those words, so an actor's "yes" doesn't count as yours.
 
 ## How it works
 
 | Part | Job |
 | --- | --- |
 | [extension/](extension) | Reads what Netflix is playing, seeks, and lowers the volume during a check |
-| [engine.py](nodoff/engine.py) | Decides when to ask and when to shut down |
-| [audio.py](nodoff/audio.py) | Picks the microphone and captures what the PC is playing |
-| [speech.py](nodoff/speech.py), [intents.py](nodoff/intents.py) | Turn speech into an answer |
-| [overlay.py](nodoff/overlay.py) | Draws the strip |
-| [learn.py](nodoff/learn.py) | Learns when you usually fall asleep |
-| [browsers.py](nodoff/browsers.py) | Finds browsers and whether the extension is in them |
-| [ui/](nodoff/ui) | The Nodoff window |
+| [engine.py](drowse/engine.py) | Decides when to ask and when to shut down |
+| [audio.py](drowse/audio.py) | Picks the microphone and captures what the PC is playing |
+| [speech.py](drowse/speech.py), [intents.py](drowse/intents.py) | Turn speech into an answer |
+| [overlay.py](drowse/overlay.py) | Draws the strip |
+| [learn.py](drowse/learn.py) | Learns when you usually fall asleep |
+| [browsers.py](drowse/browsers.py) | Finds browsers and whether the extension is in them |
+| [ui/](drowse/ui) | The Drowse window |
 
 The extension talks to the app at `127.0.0.1:47615`, which only accepts that extension and its own window.
 
@@ -98,10 +98,10 @@ To work on it, install [uv](https://docs.astral.sh/uv/) and run:
 ```powershell
 uv sync --extra gpu
 uv run pytest
-$env:NODOFF_NO_SHUTDOWN = 1; uv run python -m nodoff
+$env:DROWSE_NO_SHUTDOWN = 1; uv run python -m drowse
 ```
 
-Nodoff is not affiliated with Netflix or YouTube. It relies on parts of their websites that can change without notice.
+Drowse is not affiliated with Netflix or YouTube. It relies on parts of their websites that can change without notice.
 
 ## License
 

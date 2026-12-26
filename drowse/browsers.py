@@ -1,7 +1,7 @@
-"""Finds the browsers on this PC and whether Nodoff's extension is in them.
+"""Finds the browsers on this PC and whether Drowse's extension is in them.
 
 Chrome-based browsers will not let another program add an extension that is not in their
-store, so Nodoff opens the right page and the user clicks "Load unpacked" once. Whether
+store, so Drowse opens the right page and the user clicks "Load unpacked" once. Whether
 that worked is read from each browser profile's own settings files.
 """
 

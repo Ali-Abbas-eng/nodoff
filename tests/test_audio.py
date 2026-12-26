@@ -1,4 +1,4 @@
-from nodoff.audio import quietest_choice, rank
+from drowse.audio import quietest_choice, rank
 
 HEADSET, LAPTOP = "Microphone (PRO X 2 LIGHTSPEED)", "Microphone Array (Realtek(R) Audio)"
 

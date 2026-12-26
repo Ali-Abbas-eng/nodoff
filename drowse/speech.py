@@ -134,7 +134,7 @@ class Ears:
             return
         spawn = multiprocessing.get_context("spawn")
         self._jobs, results = spawn.Queue(5), spawn.Queue()
-        self._process = spawn.Process(target=_work, args=(self._jobs, results), daemon=True, name="nodoff-speech")
+        self._process = spawn.Process(target=_work, args=(self._jobs, results), daemon=True, name="drowse-speech")
         self._process.start()
         threading.Thread(target=self._read, args=(self._process, results), daemon=True, name="speech").start()
 

@@ -1,0 +1,230 @@
+// Drowse: a streaming app that notices when you fall asleep.
+// The window and the sites run here; listening, timing and shutting down run in the Python service.
+const { app, BrowserWindow, WebContentsView, Menu, Tray, components, ipcMain, nativeImage, net, protocol, session, shell } = require("electron");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const UI = path.join(__dirname, "ui");
+const EXTENSION = path.join(ROOT, "extension");
+const DATA = process.env.DROWSE_HOME || path.join(process.env.LOCALAPPDATA || ".", "Drowse");
+const PORT = Number(process.env.DROWSE_PORT || 47615);
+const SERVICE = `http://127.0.0.1:${PORT}`;
+const APP_ORIGIN = "drowse://app";
+const SITES = { netflix: "https://www.netflix.com/", youtube: "https://www.youtube.com/" };
+const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
+const BRIDGE_WORLD = 999; // where the site scripts that talk to Drowse run, apart from the page
+
+protocol.registerSchemesAsPrivileged([{ scheme: "drowse", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+app.setName("Drowse");
+app.setAppUserModelId("Drowse");
+app.setPath("userData", path.join(DATA, "browser"));
+
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let win = null;
+let tray = null;
+let service = null;
+let quitting = false;
+const views = new Map(); // name -> WebContentsView
+let shown = null; // name of the view on screen
+let bounds = { x: 0, y: 0, width: 0, height: 0 };
+
+// --- the Python service ---
+
+function pythonw() {
+  if (process.env.DROWSE_PYTHON) return process.env.DROWSE_PYTHON;
+  return path.join(DATA, "runtime", "pythonw.exe");
+}
+
+function startService() {
+  service = spawn(pythonw(), ["-m", "drowse", "--parent", String(process.pid)], {
+    cwd: ROOT, windowsHide: true, stdio: "ignore",
+    env: { ...process.env, DROWSE_HOME: DATA, DROWSE_PORT: String(PORT) },
+  });
+  service.on("exit", (code) => {
+    service = null;
+    if (!quitting) setTimeout(startService, 3000); // it should never stop while the app runs
+    if (code) console.error("service exited", code);
+  });
+}
+
+async function ask(route, body, origin = APP_ORIGIN) {
+  try {
+    const response = await fetch(SERVICE + route, {
+      method: "POST", headers: { "Content-Type": "application/json", Origin: origin },
+      body: JSON.stringify(body ?? {}), signal: AbortSignal.timeout(4000),
+    });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null; // the service is starting or restarting
+  }
+}
+
+async function read(route) {
+  try {
+    const response = await fetch(SERVICE + route, { signal: AbortSignal.timeout(4000) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// --- small storage for the site scripts (what chrome.storage.local is in the extension) ---
+
+const KV_FILE = path.join(DATA, "app-store.json");
+let kv = {};
+try { kv = JSON.parse(fs.readFileSync(KV_FILE, "utf8")); } catch { kv = {}; }
+function saveKv() {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(KV_FILE + ".tmp", JSON.stringify(kv));
+  fs.renameSync(KV_FILE + ".tmp", KV_FILE);
+}
+
+// --- sites ---
+
+const siteScript = (name) => fs.readFileSync(path.join(EXTENSION, name), "utf8");
+// content.js was written for the extension; in the app the same calls go to Drowse.
+const SHIM = `var chrome = { runtime: { id: "drowse", lastError: undefined,
+  sendMessage: (message, callback) => drowseHost.send(message).then(callback, () => callback(null)) },
+  storage: { local: { get: (key) => drowseHost.get(key), set: (items) => drowseHost.set(items), remove: (key) => drowseHost.remove(key) } } };`;
+
+function siteSession() {
+  const s = session.fromPartition("persist:drowse");
+  s.setUserAgent(CHROME_UA);
+  s.setPermissionRequestHandler((_wc, permission, done) => done(["fullscreen", "media", "mediaKeySystem", "clipboard-sanitized-write"].includes(permission)));
+  return s;
+}
+
+function inject(view) {
+  const wc = view.webContents;
+  wc.on("dom-ready", () => {
+    let host;
+    try { host = new URL(wc.getURL()).hostname; } catch { return; }
+    const netflix = host.endsWith("netflix.com");
+    if (!netflix && !host.endsWith("youtube.com")) return;
+    wc.executeJavaScript(siteScript("page.js")).catch(() => {});
+    if (netflix) wc.executeJavaScript(siteScript("flow.js")).catch(() => {});
+    wc.executeJavaScriptInIsolatedWorld(BRIDGE_WORLD, [{ code: SHIM + "\n" + siteScript("content.js") }]).catch(() => {});
+  });
+}
+
+function makeView(name) {
+  const site = name in SITES || name === "web";
+  const view = new WebContentsView({
+    webPreferences: site
+      ? { session: siteSession(), preload: path.join(__dirname, "preload-site.js"), contextIsolation: true, sandbox: true, spellcheck: false }
+      : { contextIsolation: true, sandbox: true, spellcheck: false },
+  });
+  view.setBackgroundColor("#121419");
+  if (site) inject(view);
+  // Links that open a new window stay inside the app, in the same view.
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) view.webContents.loadURL(url);
+    return { action: "deny" };
+  });
+  view.webContents.on("enter-html-full-screen", () => fullScreen(true));
+  view.webContents.on("leave-html-full-screen", () => fullScreen(false));
+  views.set(name, view);
+  return view;
+}
+
+function fullScreen(on) {
+  if (!win) return;
+  win.setFullScreen(on);
+  win.webContents.send("full-screen", on);
+  setTimeout(place, 150);
+}
+
+function place() {
+  const view = shown && views.get(shown);
+  if (!view || !win) return;
+  const [width, height] = win.getContentSize();
+  view.setBounds(win.isFullScreen() ? { x: 0, y: 0, width, height } : bounds);
+}
+
+function show(name, url) {
+  for (const [key, view] of views) {
+    if (key !== name) win.contentView.removeChildView(view);
+  }
+  shown = name;
+  if (!name) return;
+  const view = views.get(name) ?? makeView(name);
+  win.contentView.addChildView(view);
+  place();
+  const current = view.webContents.getURL();
+  if (url && url !== current) view.webContents.loadURL(url);
+  else if (!current) view.webContents.loadURL(SITES[name] ?? url ?? "about:blank");
+}
+
+// --- window ---
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280, height: 820, minWidth: 900, minHeight: 600, title: "Drowse", backgroundColor: "#121419",
+    show: !process.env.DROWSE_TEST, // tests run it unseen
+    icon: path.join(ROOT, "drowse", "drowse.ico"), autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload-ui.js"), contextIsolation: true, sandbox: true, spellcheck: false },
+  });
+  win.removeMenu();
+  win.loadURL(`${APP_ORIGIN}/index.html`);
+  win.on("resize", place);
+  win.on("close", () => { quitting = true; });
+  win.on("closed", () => { win = null; app.quit(); });
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(ROOT, "drowse", "drowse.ico")));
+  tray.setToolTip("Drowse");
+  const menu = async () => {
+    const state = await read("/api/live");
+    return Menu.buildFromTemplate([
+      { label: "Open Drowse", click: () => { win?.show(); win?.focus(); } },
+      { label: "Sleep mode", type: "checkbox", checked: Boolean(state?.enabled), click: (item) => ask("/api/switch", { on: item.checked }, SERVICE) },
+      { label: "Show me a practice check", click: () => ask("/api/trial", {}, SERVICE) },
+      { type: "separator" },
+      { label: "Quit Drowse", click: () => app.quit() },
+    ]);
+  };
+  tray.on("click", () => { win?.show(); win?.focus(); });
+  tray.on("right-click", async () => tray.popUpContextMenu(await menu()));
+}
+
+// --- talking to the window and the sites ---
+
+ipcMain.handle("show", (_e, name, url) => show(name, url));
+ipcMain.handle("bounds", (_e, rect) => { bounds = rect; place(); });
+ipcMain.handle("service", (_e, route) => read(route));
+ipcMain.handle("service-post", (_e, route, body) => ask(route, body, SERVICE));
+ipcMain.handle("open-external", (_e, url) => /^https:\/\//.test(url) && shell.openExternal(url));
+ipcMain.handle("site-send", (_e, message) => ask(`/${message.to}`, message.body));
+ipcMain.handle("kv-get", (_e, key) => ({ [key]: kv[key] }));
+ipcMain.handle("kv-set", (_e, items) => { Object.assign(kv, items); saveKv(); });
+ipcMain.handle("kv-remove", (_e, key) => { delete kv[key]; saveKv(); });
+ipcMain.handle("service-url", () => SERVICE);
+
+app.on("second-instance", () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
+
+app.on("before-quit", () => { quitting = true; });
+
+app.whenReady().then(async () => {
+  protocol.handle("drowse", (request) => {
+    const { pathname } = new URL(request.url);
+    const file = path.normalize(path.join(UI, decodeURIComponent(pathname)));
+    if (!file.startsWith(UI + path.sep)) return new Response("", { status: 404 });
+    return net.fetch(require("node:url").pathToFileURL(file).toString());
+  });
+  if (!process.env.DROWSE_NO_SERVICE) startService();
+  createWindow();
+  createTray();
+  // Netflix's protected video needs the Widevine module, which arrives on first start.
+  components.whenReady().catch((error) => console.error("widevine", error.message));
+});
+
+app.on("window-all-closed", () => app.quit());

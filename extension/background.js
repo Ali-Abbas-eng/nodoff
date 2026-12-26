@@ -1,9 +1,9 @@
-// Passes messages between Netflix or YouTube tabs and the Nodoff app on this computer.
+// Passes messages between Netflix or YouTube tabs and the Drowse app on this computer.
 const APP = "http://127.0.0.1:47615";
 const SITES = ["https://www.netflix.com/*", "https://www.youtube.com/*"];
 const VERSION = chrome.runtime.getManifest().version;
 
-// Updating Nodoff updates these files; reloading picks them up without the user.
+// Updating Drowse updates these files; reloading picks them up without the user.
 // Once per version: if the files are not the new ones, Chrome would disable us for looping.
 async function update(version) {
   const { reloadedFor } = await chrome.storage.local.get("reloadedFor");

@@ -6,8 +6,8 @@ import urllib.request
 
 import pytest
 
-from nodoff.config import Store
-from nodoff.server import extension_origin, serve
+from drowse.config import Store
+from drowse.server import extension_origin, serve
 
 
 class FakeApp:

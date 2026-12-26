@@ -1,4 +1,4 @@
-"""Settings and file locations. Everything lives in %LOCALAPPDATA%\\Nodoff."""
+"""Settings and file locations. Everything lives in %LOCALAPPDATA%\\Drowse."""
 
 import json
 import os
@@ -6,8 +6,8 @@ import threading
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-HOME = Path(os.environ.get("NODOFF_HOME") or Path(os.environ.get("LOCALAPPDATA", ".")) / "Nodoff")
-PORT = int(os.environ.get("NODOFF_PORT", "47615"))
+HOME = Path(os.environ.get("DROWSE_HOME") or Path(os.environ.get("LOCALAPPDATA", ".")) / "Drowse")
+PORT = int(os.environ.get("DROWSE_PORT", "47615"))
 
 
 FLOW = ("still_here", "skip_intro", "next_episode")  # Netflix buttons to press for the user

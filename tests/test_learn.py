@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from nodoff.learn import estimate, nights
+from drowse.learn import estimate, nights
 
 
 def night(day, asleep_between, reason="no_answer"):

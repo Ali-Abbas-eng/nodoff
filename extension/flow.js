@@ -3,8 +3,8 @@
 // (https://github.com/jeed2424/EndlessFlix), MIT licensed: see ENDLESSFLIX-LICENSE.txt.
 // Runs in Netflix's own page, because only there can its player be told to play.
 (() => {
-  if (window.__nodoffFlow) return; // already running in this tab
-  window.__nodoffFlow = true;
+  if (window.__drowseFlow) return; // already running in this tab
+  window.__drowseFlow = true;
 
   const BUTTONS = {
     still_here: [
@@ -26,7 +26,7 @@
   const TRIES = 4;
   const FORGET = 60000; // Netflix may show the same button again in a later episode
 
-  let on = {}; // which of BUTTONS to press; the Nodoff app decides
+  let on = {}; // which of BUTTONS to press; the Drowse app decides
   const pressed = new WeakMap(); // button -> { tries, at }
   let lastLook = 0;
   let lastInput = 0;
@@ -79,7 +79,7 @@
   }
 
   window.addEventListener("message", (event) => {
-    if (event.source === window && event.data?.nodoff === "flow") on = event.data.on ?? {};
+    if (event.source === window && event.data?.drowse === "flow") on = event.data.on ?? {};
   });
   for (const name of ["pointerdown", "keydown"]) {
     window.addEventListener(name, (event) => event.isTrusted && (lastInput = Date.now()), true);

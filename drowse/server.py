@@ -15,6 +15,9 @@ HERE = Path(__file__).parent
 MANIFEST = HERE.parent / "extension" / "manifest.json"
 
 
+APP_ORIGIN = "drowse://app"  # the Drowse app itself, for what plays inside it
+
+
 def extension_origin() -> str:
     """Chrome derives an extension's id from its public key."""
     key = base64.b64decode(json.loads(MANIFEST.read_text(encoding="utf-8"))["key"])
@@ -66,7 +69,7 @@ def serve(app, port: int = PORT) -> ThreadingHTTPServer:
 
         def do_POST(self):
             origin = self.headers.get("Origin")
-            handler = (from_extension if origin == extension else from_page if origin == own else {}).get(self.path)
+            handler = (from_extension if origin in (extension, APP_ORIGIN) else from_page if origin == own else {}).get(self.path)
             if not self.local() or handler is None:
                 return self.answer(403)
             try:

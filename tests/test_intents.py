@@ -1,6 +1,6 @@
 import pytest
 
-from nodoff.intents import is_echo, parse
+from drowse.intents import is_echo, parse
 
 
 @pytest.mark.parametrize(

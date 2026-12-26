@@ -1,7 +1,7 @@
 import json
 
-from nodoff import browsers
-from nodoff.browsers import EXTENSION_ID, Kind, profiles
+from drowse import browsers
+from drowse.browsers import EXTENSION_ID, Kind, profiles
 
 
 def make_profile(root, folder, settings):

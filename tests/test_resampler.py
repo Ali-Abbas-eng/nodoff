@@ -1,7 +1,7 @@
 import numpy as np
 
-from nodoff.audio import RATE, Resampler
-from nodoff.intents import own_words
+from drowse.audio import RATE, Resampler
+from drowse.intents import own_words
 
 
 def tone(freq, seconds=1.0, rate=48000):

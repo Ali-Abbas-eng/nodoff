@@ -1,5 +1,5 @@
 [project]
-name = "nodoff"
+name = "drowse"
 version = "1.0.0"
 description = "Asks if you are still watching Netflix, and shuts the PC down when you have fallen asleep."
 readme = "README.md"
@@ -10,7 +10,6 @@ dependencies = [
   "numpy>=2.0",
   "pillow>=11",
   "PyAudioWPatch>=0.2.12.7",
-  "pystray>=0.19.5",
 ]
 
 [project.optional-dependencies]
@@ -27,7 +26,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.uv]
-# PyAV only decodes audio files, which Nodoff never does, and Smart App Control may block it.
+# PyAV only decodes audio files, which Drowse never does, and Smart App Control may block it.
 override-dependencies = ["av ; sys_platform == 'never'"]
 environments = ["sys_platform == 'win32'"]
 

@@ -1,9 +1,8 @@
-"""The parts of Windows that Nodoff needs."""
+"""The parts of Windows that Drowse needs."""
 
 import ctypes
 import logging
 import os
-import re
 import subprocess
 import time
 from ctypes import wintypes
@@ -57,39 +56,22 @@ _mutex = None
 
 def only_instance() -> bool:
     global _mutex
-    _mutex = kernel32.CreateMutexW(None, False, f"Nodoff-{os.environ.get('NODOFF_PORT', '')}")
+    _mutex = kernel32.CreateMutexW(None, False, f"Drowse-{os.environ.get('DROWSE_PORT', '')}")
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
 
 
-def raise_window(title: str) -> bool:
-    """Bring a window to the front, found by a pattern for its whole title."""
-    found = []
+def when_gone(pid: int, then) -> None:
+    """Call `then` once the process `pid` has ended."""
+    import threading
 
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def look(window, _):
-        text = ctypes.create_unicode_buffer(200)
-        user32.GetWindowTextW(wintypes.HWND(window), text, 200)
-        if user32.IsWindowVisible(wintypes.HWND(window)) and re.fullmatch(title, text.value):
-            kind = ctypes.create_unicode_buffer(50)
-            user32.GetClassNameW(wintypes.HWND(window), kind, 50)
-            if kind.value.startswith("Chrome_WidgetWin"):  # a browser's, not some folder called Nodoff
-                found.append(window)
-                return False
-        return True
+    def wait():
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if handle:
+            kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+            kernel32.CloseHandle(handle)
+        then()
 
-    user32.EnumWindows(look, 0)
-    if not found:
-        return False
-    window = wintypes.HWND(found[0])
-    if user32.IsIconic(window):
-        user32.ShowWindow(window, 9)  # restore
-    user32.SetForegroundWindow(window)
-    return True
-
-
-def let_others_come_forward() -> None:
-    """Only the program the user just started may do this; it passes the right on."""
-    user32.AllowSetForegroundWindow(wintypes.DWORD(0xFFFFFFFF))
+    threading.Thread(target=wait, daemon=True, name="parent").start()
 
 
 def stay_on(on: bool) -> None:
@@ -99,8 +81,8 @@ def stay_on(on: bool) -> None:
 
 def shut_down() -> None:
     """Turn the PC off, closing every program even if it has unsaved work."""
-    if os.environ.get("NODOFF_NO_SHUTDOWN"):
-        log.warning("shutdown skipped: NODOFF_NO_SHUTDOWN is set")
+    if os.environ.get("DROWSE_NO_SHUTDOWN"):
+        log.warning("shutdown skipped: DROWSE_NO_SHUTDOWN is set")
         return
     tool = str(Path(os.environ["SystemRoot"]) / "System32" / "shutdown.exe")
     for arguments in (["/s", "/f", "/t", "0"], ["/p", "/f"]):

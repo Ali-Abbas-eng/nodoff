@@ -1,6 +1,6 @@
 // Reports what is playing once a second and does what the app answers.
-if (!window.__nodoffContent) {
-window.__nodoffContent = true;
+if (!window.__drowseContent) {
+window.__drowseContent = true;
 const page = crypto.randomUUID();
 let ducked = null; // the lowered video: { video, from, to }
 let resuming = null; // { id, tries }
@@ -137,11 +137,11 @@ function resume(state, target) {
     return;
   }
   resuming.tries += 1;
-  window.postMessage({ nodoff: "seek", seconds: target.position }, location.origin);
+  window.postMessage({ drowse: "seek", seconds: target.position }, location.origin);
 }
 
 window.addEventListener("message", async (event) => {
-  if (event.source !== window || event.data?.nodoff !== "state" || waiting) return;
+  if (event.source !== window || event.data?.drowse !== "state" || waiting) return;
   if (!chrome.runtime?.id) return; // after an update, the new copy of this script takes over
   const { state } = event.data;
   waiting = true;
@@ -149,7 +149,7 @@ window.addEventListener("message", async (event) => {
   waiting = false;
   if (!chrome.runtime?.id) return;
   setVolume(reply?.duck);
-  window.postMessage({ nodoff: "flow", on: reply?.flow ?? {} }, location.origin);
+  window.postMessage({ drowse: "flow", on: reply?.flow ?? {} }, location.origin);
   if (state && reply?.resume) resume(state, reply.resume);
   else removeOffer();
 });

@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta
 
-from nodoff import intents
-from nodoff.config import Settings
-from nodoff.engine import BLIND, CHECKING, IDLE, UNDO, WATCHING, Engine, Playback
-from nodoff.intents import Intent
+from drowse import intents
+from drowse.config import Settings
+from drowse.engine import BLIND, CHECKING, IDLE, UNDO, WATCHING, Engine, Playback
+from drowse.intents import Intent
 
 YES = Intent(intents.AWAKE)
 

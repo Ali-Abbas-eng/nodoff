@@ -163,3 +163,7 @@ th { color: var(--soft); font-weight: 600; }
 .power input:checked + span::after { transform: translateX(38px); background: #1d1409; }
 .power input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 3px; }
 .power p { margin: 0; color: var(--soft); font-size: 16px; }
+
+/* Shown inside the Drowse app, which has its own sidebar */
+.embedded .app { grid-template-columns: 1fr; }
+.embedded .side { display: none; }
