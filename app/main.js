@@ -1,11 +1,13 @@
 // Drowse: a streaming app that notices when you fall asleep.
 // The window and the sites run here; listening, timing and shutting down run in the Python service.
-const { app, BrowserWindow, WebContentsView, Menu, Tray, components, ipcMain, nativeImage, net, protocol, session, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, Menu, Tray, components, ipcMain, nativeImage, net, protocol, safeStorage, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const netflix = require("./netflix");
 const youtube = require("./youtube");
 const { Drive } = require("./drive");
+const { AI } = require("./ai");
+const { Search } = require("./search");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
@@ -32,6 +34,17 @@ if (process.env.DROWSE_TEST_RESOLVE) {
 }
 
 const drive = new Drive({ data: DATA, rclone: process.env.DROWSE_RCLONE || path.join(DATA, "bin", "rclone.exe") });
+const ai = new AI({ data: DATA });
+// Kept like the Proton sign-in: encrypted with a key Windows holds for this user.
+const TMDB_FILE = path.join(DATA, "tmdb.bin");
+let tmdbKey = null;
+function readTmdbKey() {
+  if (process.env.DROWSE_TMDB_KEY) return process.env.DROWSE_TMDB_KEY;
+  if (tmdbKey === null) { try { tmdbKey = safeStorage.decryptString(fs.readFileSync(TMDB_FILE)); } catch { tmdbKey = ""; } }
+  return tmdbKey;
+}
+let search = null; // made once the app is ready, when the country is known
+let lastLibrary = [];
 let win = null;
 let tray = null;
 let service = null;
@@ -39,6 +52,16 @@ let quitting = false;
 const views = new Map(); // name -> WebContentsView
 let shown = null; // name of the view on screen
 let bounds = { x: 0, y: 0, width: 0, height: 0 };
+
+// The country set in Windows (Settings, Time & language, Region), for what Netflix offers there.
+function homeCountry() {
+  try {
+    const out = require("node:child_process").execFileSync("reg", ["query", "HKCU\\Control Panel\\International\\Geo", "/v", "Name"], { encoding: "utf8", windowsHide: true });
+    const code = out.match(/Name\s+REG_SZ\s+([A-Z]{2})/)?.[1];
+    if (code) return code;
+  } catch {}
+  return (app.getLocaleCountryCode() || "US").toUpperCase();
+}
 
 // --- the Python service ---
 
@@ -221,9 +244,31 @@ ipcMain.handle("drive-connect", async (_e, form) => {
 });
 ipcMain.handle("drive-disconnect", () => drive.disconnect());
 ipcMain.handle("drive-library", async () => {
-  try { return { ok: true, titles: await drive.library() }; } catch (error) { return { ok: false, error: error.message, titles: [] }; }
+  try { lastLibrary = await drive.library(); return { ok: true, titles: lastLibrary }; } catch (error) { return { ok: false, error: error.message, titles: [] }; }
 });
 ipcMain.handle("drive-url", (_e, libraryPath) => `${APP_ORIGIN}/media/${encodeURIComponent(libraryPath)}`);
+// Search and the local AI
+ipcMain.handle("search", async (_e, query) => {
+  try {
+    if (!lastLibrary.length && (await drive.connected().catch(() => ({}))).ready) lastLibrary = await drive.library().catch(() => []);
+    return { ok: true, cards: await search.find(query, { library: lastLibrary, netflix: kv["netflix:history"]?.titles ?? [] }) };
+  } catch (error) {
+    return { ok: false, error: error.message, needsKey: /TMDB key|no TMDB/.test(error.message) };
+  }
+});
+ipcMain.handle("tmdb-key", async (_e, key) => {
+  const previous = tmdbKey;
+  tmdbKey = String(key).trim();
+  try { await search.checkKey(); } catch (error) { tmdbKey = previous; return { ok: false, error: error.message }; }
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(TMDB_FILE, safeStorage.encryptString(tmdbKey));
+  return { ok: true };
+});
+ipcMain.handle("has-tmdb-key", () => Boolean(readTmdbKey()));
+ipcMain.handle("ai-status", () => ai.status());
+ipcMain.handle("ai-pull", () => { ai.pull().catch(() => {}); return ai.status(); });
+ipcMain.handle("episodes", (_e, tmdb) => search.episodes(tmdb));
+
 // What plays in Drowse's own player is reported like Netflix, so sleep mode and resume points work.
 ipcMain.handle("report", (_e, body) => ask("/report", body));
 ipcMain.handle("resumed", (_e, body) => ask("/resumed", body));
@@ -258,7 +303,7 @@ app.on("second-instance", () => {
   win.focus();
 });
 
-app.on("before-quit", () => { quitting = true; drive.stop(); });
+app.on("before-quit", () => { quitting = true; drive.stop(); ai.stop(); });
 
 app.whenReady().then(async () => {
   protocol.handle("drowse", async (request) => {
@@ -273,6 +318,7 @@ app.whenReady().then(async () => {
     if (!file.startsWith(UI + path.sep)) return new Response("", { status: 404 });
     return net.fetch(require("node:url").pathToFileURL(file).toString());
   });
+  search = new Search({ key: readTmdbKey, ai, region: homeCountry() });
   if (!process.env.DROWSE_NO_SERVICE) startService();
   createWindow();
   createTray();

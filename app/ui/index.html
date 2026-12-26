@@ -10,6 +10,7 @@
 <div class="app">
   <nav class="side" aria-label="Sections">
     <div class="brand"><img src="moon.svg" alt="" width="26" height="26"><span>Drowse</span></div>
+    <a href="#find" data-page="find"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Search</a>
     <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Overview</a>
     <a href="#netflix" data-page="netflix"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18M7 3l10 18"/></svg>Netflix</a>
     <a href="#youtube" data-page="youtube"><svg viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9.5v5l4.5-2.5z"/></svg>YouTube</a>
@@ -37,6 +38,21 @@
         <button role="tab" data-tab="youtube" aria-selected="false">YouTube</button>
       </div>
       <div id="shelf" class="shelf" role="tabpanel"></div>
+    </section>
+    <section id="find" class="page">
+      <form id="fd-form" class="big-search" role="search">
+        <input type="search" name="q" placeholder="What do you want to watch?" aria-label="What do you want to watch?" autocomplete="off">
+        <button class="button" type="submit">Search</button>
+      </form>
+      <p class="soft" id="fd-ai"></p>
+      <form id="fd-key" class="card-form" hidden>
+        <b>Add your TMDB key</b>
+        <p class="soft">Posters and details come from The Movie Database. Make a free account at themoviedb.org, open Settings, then API, and copy the API key or the read access token here.</p>
+        <label>TMDB API key or read access token<input name="key" required autocomplete="off"></label>
+        <p class="error" id="fd-key-error" role="alert"></p>
+        <button class="button" type="submit">Save</button>
+      </form>
+      <div id="fd-results" class="shelf posters" aria-live="polite"></div>
     </section>
     <section id="netflix" class="page">
       <div class="head">
@@ -79,5 +95,6 @@
 </div>
 <script src="app.js"></script>
 <script src="library.js"></script>
+<script src="find.js"></script>
 </body>
 </html>

@@ -42,6 +42,7 @@ async function go(page) {
   if (page === "netflix") loadNetflix();
   if (page === "youtube") loadYoutube();
   if (page === "drive") renderDrive();
+  if (page === "find") { aiLine(); $("#fd-key").hidden = await window.drowse.hasTmdbKey(); $("#fd-form input").focus(); }
   sendBounds();
 }
 

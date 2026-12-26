@@ -4,6 +4,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 h1 { font: 600 28px/1.2 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin: 0 0 18px; }
@@ -71,3 +72,18 @@ main { position: relative; overflow: hidden; }
 .offer { position: absolute; top: 64px; right: 24px; }
 .full .player-top, .full .episodes { display: none; }
 .card .poster-art { aspect-ratio: 2 / 3; }
+
+.big-search { display: flex; gap: 10px; margin-bottom: 10px; }
+.big-search input { flex: 1; font-size: 18px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+#fd-ai { margin-bottom: 22px; }
+.shelf.posters { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.result { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.result .art { aspect-ratio: 2 / 3; background: var(--raise) center / cover; display: grid; place-items: center; color: var(--faint); padding: 10px; text-align: center; }
+.result .body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.result p { color: var(--soft); font-size: 13px; margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.result .where { margin-top: auto; display: grid; gap: 6px; }
+.result .button { width: 100%; }
+.tag { font-size: 12px; color: var(--amber); }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--amber); width: 0; transition: width .3s; }
+.link { background: none; border: 0; color: var(--amber); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
