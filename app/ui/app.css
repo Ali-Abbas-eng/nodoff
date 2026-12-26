@@ -51,3 +51,23 @@ main { position: relative; overflow: hidden; }
 .button, .search button { background: var(--amber); color: #1d1409; border: 0; border-radius: 8px; padding: 8px 16px; font: 600 14.5px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
 .shelf.wide { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .empty .button { margin-top: 12px; }
+
+.card-form { display: grid; gap: 14px; max-width: 460px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+.card-form label { display: grid; gap: 6px; font-size: 13.5px; color: var(--soft); }
+.card-form input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font: inherit; }
+.soft { color: var(--soft); font-size: 13.5px; margin: 0; }
+.error { color: #ff8f80; margin: 0; min-height: 1em; }
+.ok { color: #74c79a; }
+.button.quiet { background: var(--raise); color: var(--text); border: 1px solid var(--line); }
+.player { padding: 0; background: #000; display: none; flex-direction: column; }
+.player.active { display: flex; }
+.player-top { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--panel); }
+.back { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+.player video { flex: 1; width: 100%; min-height: 0; background: #000; }
+.episodes { list-style: none; margin: 0; padding: 8px 16px; max-height: 30%; overflow: auto; background: var(--panel); display: flex; gap: 8px; flex-wrap: wrap; }
+.episodes:empty { display: none; }
+.episodes button { background: var(--raise); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.episodes button[aria-current="true"] { border-color: var(--amber); color: var(--amber); }
+.offer { position: absolute; top: 64px; right: 24px; }
+.full .player-top, .full .episodes { display: none; }
+.card .poster-art { aspect-ratio: 2 / 3; }

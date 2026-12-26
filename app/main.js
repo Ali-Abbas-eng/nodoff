@@ -5,6 +5,7 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const netflix = require("./netflix");
 const youtube = require("./youtube");
+const { Drive } = require("./drive");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
@@ -18,7 +19,7 @@ const SITES = { netflix: "https://www.netflix.com/", youtube: "https://www.youtu
 const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
 const BRIDGE_WORLD = 999; // where the site scripts that talk to Drowse run, apart from the page
 
-protocol.registerSchemesAsPrivileged([{ scheme: "drowse", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: "drowse", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.setName("Drowse");
 app.setAppUserModelId("Drowse");
 app.setPath("userData", path.join(DATA, "browser"));
@@ -30,6 +31,7 @@ if (process.env.DROWSE_TEST_RESOLVE) {
   app.commandLine.appendSwitch("ignore-certificate-errors");
 }
 
+const drive = new Drive({ data: DATA, rclone: process.env.DROWSE_RCLONE || path.join(DATA, "bin", "rclone.exe") });
 let win = null;
 let tray = null;
 let service = null;
@@ -212,6 +214,20 @@ ipcMain.handle("kv-set", (_e, items) => { Object.assign(kv, items); saveKv(); })
 ipcMain.handle("kv-remove", (_e, key) => { delete kv[key]; saveKv(); });
 ipcMain.handle("service-url", () => SERVICE);
 
+// Proton Drive
+ipcMain.handle("drive-status", () => drive.connected().catch((error) => ({ ready: false, reason: error.message })));
+ipcMain.handle("drive-connect", async (_e, form) => {
+  try { await drive.connect(form); return { ok: true }; } catch (error) { return { ok: false, error: error.message }; }
+});
+ipcMain.handle("drive-disconnect", () => drive.disconnect());
+ipcMain.handle("drive-library", async () => {
+  try { return { ok: true, titles: await drive.library() }; } catch (error) { return { ok: false, error: error.message, titles: [] }; }
+});
+ipcMain.handle("drive-url", (_e, libraryPath) => `${APP_ORIGIN}/media/${encodeURIComponent(libraryPath)}`);
+// What plays in Drowse's own player is reported like Netflix, so sleep mode and resume points work.
+ipcMain.handle("report", (_e, body) => ask("/report", body));
+ipcMain.handle("resumed", (_e, body) => ask("/resumed", body));
+
 ipcMain.handle("youtube-unfinished", async () => {
   const result = await youtube.readUnfinished(siteSession()).catch((error) => ({ signedIn: null, videos: [], error: error.message }));
   if (result.signedIn) { kv["youtube:unfinished"] = result; saveKv(); }
@@ -242,11 +258,17 @@ app.on("second-instance", () => {
   win.focus();
 });
 
-app.on("before-quit", () => { quitting = true; });
+app.on("before-quit", () => { quitting = true; drive.stop(); });
 
 app.whenReady().then(async () => {
-  protocol.handle("drowse", (request) => {
+  protocol.handle("drowse", async (request) => {
     const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/media/")) {
+      // Videos from your Drive, passed through from rclone with their byte ranges, so seeking works.
+      await drive.serve();
+      const range = request.headers.get("range");
+      return net.fetch(drive.url(decodeURIComponent(pathname.slice(7))), { headers: range ? { range } : {} });
+    }
     const file = path.normalize(path.join(UI, decodeURIComponent(pathname)));
     if (!file.startsWith(UI + path.sep)) return new Response("", { status: 404 });
     return net.fetch(require("node:url").pathToFileURL(file).toString());

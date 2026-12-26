@@ -25,6 +25,12 @@ function sendBounds() {
 
 async function go(page) {
   page = page.replace(/-playing$/, "");
+  if (page !== "player" && typeof stopPlayer === "function" && playing) stopPlayer();
+  if (page === "player") {
+    for (const section of document.querySelectorAll(".page")) section.classList.toggle("active", section.id === "player");
+    await window.drowse.show(null);
+    return;
+  }
   const link = document.querySelector(`.side a[data-page="${page}"]`) ?? document.querySelector('.side a[data-page="overview"]');
   page = link.dataset.page;
   for (const a of document.querySelectorAll(".side a")) a.toggleAttribute("aria-current", a === link);
@@ -35,6 +41,7 @@ async function go(page) {
   else { await window.drowse.show(null); renderShelf(); }
   if (page === "netflix") loadNetflix();
   if (page === "youtube") loadYoutube();
+  if (page === "drive") renderDrive();
   sendBounds();
 }
 
@@ -112,8 +119,9 @@ function renderShelf() {
   const empty = (title, text) => el("div", { class: "empty" }, el("b", {}, title), text);
   const content = {
     continue: marks.length ? marks.map(watchCard) : [empty("Nothing to continue", "When you fall asleep watching something, it appears here, ready to pick up from where you dozed off.")],
-    movies: [empty("Your Proton Drive library", "Movies from the Library folder on your Proton Drive will appear here.")],
-    shows: [empty("Your Proton Drive library", "TV shows from the Library folder on your Proton Drive will appear here.")],
+    movies: libraryCards("movie"),
+    shows: libraryCards("show"),
+    other: libraryCards("other"),
     netflix: netflixCards(),
     youtube: youtubeCards(),
   }[tab];
@@ -156,9 +164,10 @@ window.drowse.onGo((page) => { location.hash = `#${page}`; go(page); loadNetflix
 addEventListener("hashchange", () => { if (!location.hash.endsWith("-playing")) go(location.hash.slice(1)); });
 new ResizeObserver(sendBounds).observe($("#stage"));
 
-(async () => {
+// Starts once every script of the page has loaded.
+addEventListener("DOMContentLoaded", async () => {
   SERVICE = await window.drowse.serviceUrl();
   await go(location.hash.slice(1) || "overview");
   refresh();
   setInterval(refresh, 3000);
-})();
+});
