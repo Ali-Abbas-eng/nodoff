@@ -21,6 +21,14 @@ const SERVICE = `http://127.0.0.1:${PORT}`;
 const APP_ORIGIN = "drowse://app";
 const SITES = { netflix: "https://www.netflix.com/", youtube: "https://www.youtube.com/" };
 const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
+// Chromium's brand list: a made-up "GREASE" brand that changes with the version, then Chromium; and
+// Google Chrome, as preload-site.js adds it for the page.
+const CLIENT_HINTS = (() => {
+  const major = Number(process.versions.chrome.split(".")[0]);
+  const marks = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
+  const grease = `Not${marks[major % 11]}A${marks[(major + 1) % 11]}Brand`;
+  return `"${grease}";v="${["8", "99", "24"][major % 3]}", "Chromium";v="${major}", "Google Chrome";v="${major}"`;
+})();
 const BRIDGE_WORLD = 999; // where the site scripts that talk to Drowse run, apart from the page
 
 protocol.registerSchemesAsPrivileged([{ scheme: "drowse", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -134,6 +142,18 @@ const SHIM = `var chrome = { runtime: { id: "drowse", lastError: undefined,
 function siteSession() {
   const s = session.fromPartition("persist:drowse");
   s.setUserAgent(CHROME_UA);
+  // The same for the client-hint headers. With its user agent replaced, Electron stops sending them,
+  // which real Chrome never does, so they are added, naming the same brands as navigator.userAgentData.
+  if (!s.drowseHints) {
+    s.drowseHints = true;
+    s.webRequest.onBeforeSendHeaders((details, done) => {
+      const headers = details.requestHeaders;
+      if (details.url.startsWith("https:") && !Object.keys(headers).some((n) => /^sec-ch-ua$/i.test(n))) {
+        Object.assign(headers, { "sec-ch-ua": CLIENT_HINTS, "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"' });
+      }
+      done({ requestHeaders: headers });
+    });
+  }
   s.setPermissionRequestHandler((_wc, permission, done) => done(["fullscreen", "media", "mediaKeySystem", "clipboard-sanitized-write"].includes(permission)));
   return s;
 }
