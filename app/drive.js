@@ -11,7 +11,8 @@ const TABS = { Movies: "movie", "TV Shows": "show", Other: "other" };
 const REMOTE = process.env.DROWSE_TEST_REMOTE || "proton"; // tests point this at a plain folder
 
 class Drive {
-  constructor({ data, rclone, rcPort = 47616, servePort = 47617 }) {
+  constructor({ data, rclone, rcPort = 47616, servePort = 47617, serveRcPort = 47621 }) {
+    this.serveRcPort = serveRcPort; // the video server's own control port, to refresh its folder listings
     this.data = data;
     this.rclone = rclone;
     this.rcPort = rcPort;
@@ -63,10 +64,10 @@ class Drive {
     this.rcd = this.server = null;
   }
 
-  async rc(command, body = {}) {
+  async rc(command, body = {}, port = this.rcPort) {
     for (let attempt = 0; attempt < 20; attempt += 1) {
       try {
-        const response = await fetch(`http://127.0.0.1:${this.rcPort}/${command}`, {
+        const response = await fetch(`http://127.0.0.1:${port}/${command}`, {
           method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(120000),
           headers: { "Content-Type": "application/json", Authorization: "Basic " + Buffer.from(`drowse:${this.rcAuth}`).toString("base64") },
         });
@@ -136,7 +137,8 @@ class Drive {
       const entry = titles.get(folder);
       if (entry) entry.meta = await this.readText(`Library/${sidecar}`).then(JSON.parse).catch(() => null);
     }
-    for (const entry of titles.values()) entry.files.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+    const extra = (f) => (/\/Extras\//.test(f.path) ? 1 : 0); // episodes first, unmatched files last
+    for (const entry of titles.values()) entry.files.sort((a, b) => extra(a) - extra(b) || a.path.localeCompare(b.path, undefined, { numeric: true }));
     return [...titles.values()].sort((a, b) => (b.files.at(-1)?.modified ?? "").localeCompare(a.files.at(-1)?.modified ?? ""));
   }
 
@@ -152,7 +154,8 @@ class Drive {
     if (this.server) return;
     this.server = spawn(this.rclone, ["serve", "http", `${REMOTE}:Library`, `--addr=127.0.0.1:${this.servePort}`,
       "--vfs-cache-mode=full", "--vfs-read-chunk-size=16M", "--vfs-cache-max-size=20G", "--buffer-size=32M",
-      "--cache-dir", path.join(this.data, "rclone", "cache"), "--read-only"], { env: this.env(), windowsHide: true, stdio: "ignore" });
+      "--cache-dir", path.join(this.data, "rclone", "cache"), "--read-only",
+      "--rc", `--rc-addr=127.0.0.1:${this.serveRcPort}`, "--rc-user=drowse", `--rc-pass=${this.rcAuth}`], { env: this.env(), windowsHide: true, stdio: "ignore" });
     this.processes.push(this.server);
     this.server.on("exit", () => { this.server = null; });
     for (let i = 0; i < 50; i += 1) {
@@ -182,6 +185,14 @@ class Drive {
         return;
       }
     }
+  }
+
+  // The video server remembers folder listings for a few minutes; after an upload, make it look again.
+  async refresh(folder) {
+    if (!this.server) return; // not running: it will read everything fresh when it starts
+    const tab = folder.split("/")[0];
+    await this.rc("vfs/refresh", { dir: tab }, this.serveRcPort).catch(() => {});
+    await this.rc("vfs/refresh", { dir: folder, recursive: "true" }, this.serveRcPort).catch(() => {});
   }
 
   async writeText(libraryPath, text) {

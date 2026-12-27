@@ -11,7 +11,7 @@ const KEEP = "90s"; // then it leaves the graphics card to speech recognition
 class AI {
   constructor({ data }) {
     this.exe = process.env.DROWSE_OLLAMA || path.join(data, "bin", "ollama", "ollama.exe");
-    this.models = path.join(data, "models", "ollama");
+    this.models = process.env.DROWSE_OLLAMA_MODELS || path.join(data, "models", "ollama");
     this.child = null;
     this.pulling = null;
     this.progress = null; // while the model downloads: { done, total }

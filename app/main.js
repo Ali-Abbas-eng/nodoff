@@ -8,6 +8,8 @@ const youtube = require("./youtube");
 const { Drive } = require("./drive");
 const { AI } = require("./ai");
 const { Search } = require("./search");
+const { VPN } = require("./vpn");
+const { Fetcher } = require("./fetcher");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
@@ -35,6 +37,13 @@ if (process.env.DROWSE_TEST_RESOLVE) {
 
 const drive = new Drive({ data: DATA, rclone: process.env.DROWSE_RCLONE || path.join(DATA, "bin", "rclone.exe") });
 const ai = new AI({ data: DATA });
+const vpn = new VPN({ data: DATA });
+let fetcher = null;
+
+// A slip in the background must never put a dialog over what you're watching: it goes to a log instead.
+process.on("uncaughtException", (error) => {
+  try { fs.mkdirSync(DATA, { recursive: true }); fs.appendFileSync(path.join(DATA, "main-errors.log"), `${new Date().toISOString()} ${error.stack ?? error}\n`); } catch {}
+});
 // Kept like the Proton sign-in: encrypted with a key Windows holds for this user.
 const TMDB_FILE = path.join(DATA, "tmdb.bin");
 let tmdbKey = null;
@@ -269,6 +278,22 @@ ipcMain.handle("ai-status", () => ai.status());
 ipcMain.handle("ai-pull", () => { ai.pull().catch(() => {}); return ai.status(); });
 ipcMain.handle("episodes", (_e, tmdb) => search.episodes(tmdb));
 
+// Downloads: the hidden browser behind Proton VPN, and what happens to the file afterwards.
+ipcMain.handle("fetch-start", (_e, card) => {
+  const clean = {
+    tmdb: Number(card?.tmdb), type: card?.type === "tv" ? "tv" : "movie", title: String(card?.title ?? "").slice(0, 200),
+    year: Number(card?.year) || null, overview: String(card?.overview ?? "").slice(0, 2000),
+    poster: /^https:\/\//.test(card?.poster ?? "") ? card.poster : null,
+  };
+  if (!clean.tmdb || !clean.title) throw new Error("Not a title");
+  return fetcher.start(clean);
+});
+ipcMain.handle("fetch-list", () => fetcher?.list() ?? []);
+ipcMain.handle("fetch-password", (_e, id, value) => fetcher.password(String(id), String(value)));
+ipcMain.handle("vpn-status", () => ({ ready: vpn.configured() || Boolean(process.env.DROWSE_TEST && process.env.DROWSE_TEST_NO_VPN), server: vpn.server() }));
+ipcMain.handle("vpn-save", (_e, text) => { try { vpn.save(String(text)); return { ok: true }; } catch (error) { return { ok: false, error: error.message }; } });
+ipcMain.handle("vpn-forget", () => vpn.forget());
+
 // What plays in Drowse's own player is reported like Netflix, so sleep mode and resume points work.
 ipcMain.handle("report", (_e, body) => ask("/report", body));
 ipcMain.handle("resumed", (_e, body) => ask("/resumed", body));
@@ -303,7 +328,7 @@ app.on("second-instance", () => {
   win.focus();
 });
 
-app.on("before-quit", () => { quitting = true; drive.stop(); ai.stop(); });
+app.on("before-quit", () => { quitting = true; if (fetcher) fetcher.quitting = true; drive.stop(); ai.stop(); vpn.stop(); });
 
 app.whenReady().then(async () => {
   protocol.handle("drowse", async (request) => {
@@ -319,6 +344,11 @@ app.whenReady().then(async () => {
     return net.fetch(require("node:url").pathToFileURL(file).toString());
   });
   search = new Search({ key: readTmdbKey, ai, region: homeCountry() });
+  fetcher = new Fetcher({
+    data: DATA, drive, vpn, ai, search,
+    ui: () => (win && !win.isDestroyed() ? win.webContents : null),
+    onLibraryChanged: async () => { lastLibrary = await drive.library().catch(() => lastLibrary); },
+  });
   if (!process.env.DROWSE_NO_SERVICE) startService();
   createWindow();
   createTray();

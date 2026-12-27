@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Drowse</title>
+<style>
+  :root { --bg: #121419; --panel: #1a1d24; --raise: #222630; --line: #2f3440; --text: #ece8e1; --soft: #a3a6ae; --amber: #e8a75a; --bad: #e07a6a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 52px; overflow: hidden; background: var(--panel); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  .bar { display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  button { background: none; border: 1px solid transparent; color: var(--soft); border-radius: 6px; height: 32px; min-width: 32px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--raise); color: var(--text); }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+  form { flex: 1; display: flex; }
+  input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font: inherit; }
+  .vpn { display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--soft); font-size: 12.5px; white-space: nowrap; }
+  .vpn i { width: 8px; height: 8px; border-radius: 50%; background: var(--soft); }
+  .vpn.on i { background: #7fc48b; box-shadow: 0 0 0 3px #7fc48b33; }
+  .vpn.off i { background: var(--bad); }
+  .note { color: var(--soft); font-size: 12.5px; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cancel { border-color: var(--line); padding: 0 12px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="back" type="button" title="Back" aria-label="Back" disabled>&#8592;</button>
+  <button id="forward" type="button" title="Forward" aria-label="Forward" disabled>&#8594;</button>
+  <button id="reload" type="button" title="Reload" aria-label="Reload">&#8635;</button>
+  <form id="go"><input id="address" spellcheck="false" autocomplete="off" aria-label="Address or search"></form>
+  <span class="vpn" id="vpn"><i></i><span>Connecting…</span></span>
+  <span class="note" id="note"></span>
+  <button class="cancel" id="cancel" type="button">Cancel</button>
+</div>
+<script src="fetch.js"></script>
+</body>
+</html>

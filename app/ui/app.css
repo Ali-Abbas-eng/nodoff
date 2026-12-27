@@ -87,3 +87,14 @@ main { position: relative; overflow: hidden; }
 .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--amber); width: 0; transition: width .3s; }
 .link { background: none; border: 0; color: var(--amber); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+.fetch { display: grid; gap: 6px; }
+.fetch-phase { font-size: 12.5px; color: var(--text); }
+.fetch-note { font-size: 12.5px; }
+.fetch-bar { height: 6px; border-radius: 3px; background: var(--raise); overflow: hidden; }
+.fetch-bar i { display: block; height: 100%; background: var(--amber); border-radius: 3px; transition: width .4s ease; }
+.fetch-bar.busy i { width: 30%; animation: fetch-busy 1.4s ease-in-out infinite; }
+@keyframes fetch-busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .fetch-bar.busy i { animation: none; width: 100%; opacity: .5; } }
+.fetch-password { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.fetch-password input { min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; }
+.result .fetch-password .button { width: auto; }
