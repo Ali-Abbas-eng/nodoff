@@ -134,9 +134,11 @@ async function refresh() {
   state = (await window.drowse.read("/api/state")) ?? state;
   const live = state ?? {};
   const pill = $("#sleep-pill");
-  const watching = live.enabled && ["watching", "checking", "undo", "blind"].includes(live.state);
-  pill.replaceChildren(el("span", { class: `dot${live.enabled ? " on" : ""}` }),
-    !state ? "Starting…" : !live.enabled ? "Sleep mode off" : watching ? "Sleep mode: watching" : `Sleep mode on, ${live.settings.night_start}–${live.settings.night_end}`);
+  const watching = live.active && ["watching", "checking", "undo", "blind"].includes(live.state);
+  const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
+  pill.replaceChildren(el("span", { class: `dot${live.active ? " on" : ""}` }),
+    !state ? "Starting…" : watching ? "Sleep mode: watching" : live.active ? `Sleep mode on until ${clock(live.ends)}`
+      : live.tonight === "off" ? "Sleep mode off tonight" : live.scheduled ? `Sleep mode from ${clock(live.starts)}` : "Sleep mode off");
   if ($("#overview").classList.contains("active")) renderShelf();
 }
 

@@ -49,14 +49,16 @@ const position = (s) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
 };
 const duration = (sec) => (sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.max(0, Math.round(sec))} s`);
-function inNight(settings, date = new Date()) {
-  const start = minutesOf(settings.night_start), end = minutesOf(settings.night_end);
-  const now = date.getHours() * 60 + date.getMinutes();
-  if (start === end) return true;
-  return start < end ? now >= start && now < end : now >= start || now < end;
+// "06:00 tomorrow", "21:00", "21:00 on Friday"
+function when(iso) {
+  if (!iso) return "";
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const date = new Date(iso), days = Math.round((day(date) - day(new Date())) / 86400000), time = clockTime(iso);
+  return days === 0 ? time : days === 1 ? `${time} tomorrow` : `${time} on ${date.toLocaleDateString([], { weekday: "long" })}`;
 }
 const nightOf = (iso) => { const d = new Date(iso); if (d.getHours() < 12) d.setDate(d.getDate() - 1); return d; };
 const dayLabel = (iso) => nightOf(iso).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const percent = (v) => { const p = v * 100; return p >= 10 ? `${Math.round(p)}%` : p >= 1 ? `${p.toFixed(1)}%` : `${p.toFixed(2)}%`; };
 
 // --- saving settings, a moment after the last change ---
 let pending = {};
@@ -150,46 +152,52 @@ function knob(container, o) {
 }
 
 function knobs(root) {
-  const s = S.settings, learned = S.learned || {};
-  const smart = s.smart_first && learned.minutes;
+  const s = S.settings;
+  const find = (k) => $(`#k-${k}`, root) || root.querySelector(`[data-k=${k}]`);
   const minutes = (v) => [String(v), v === 1 ? "minute" : "minutes"];
-  knob($("#k-first", root) || root.querySelector("[data-k=first]"), {
-    label: "First check", min: 5, max: 120, step: 5,
-    value: smart ? learned.minutes : s.first_check_min, locked: Boolean(smart), format: minutes,
-    note: smart ? `Learned from ${learned.nights} nights` : "After something starts playing",
-    change: (v) => save({ first_check_min: v }),
+  const longest = find("longest");
+  if (longest) knob(longest, {
+    label: "Longest wait", min: 10, max: 180, step: 5, value: s.longest_gap_min, format: minutes,
+    note: "Asks at least this often, even when you seem wide awake", change: (v) => save({ longest_gap_min: v }),
   });
-  knob($("#k-interval", root) || root.querySelector("[data-k=interval]"), {
-    label: "Then every", min: 5, max: 60, step: 5, value: s.interval_min, format: minutes,
-    note: "After each time you answer", change: (v) => save({ interval_min: v }),
-  });
-  knob($("#k-answer", root) || root.querySelector("[data-k=answer]"), {
+  const answer = find("answer");
+  if (answer) knob(answer, {
     label: "Time to answer", min: 15, max: 300, step: 15, value: s.bar_seconds,
     format: (v) => (v < 60 ? [String(v), "seconds"] : [`${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`, "minutes"]),
     note: "How long the bar takes to cross", change: (v) => save({ bar_seconds: v }),
   });
-  const undo = $("#k-undo", root) || root.querySelector("[data-k=undo]");
+  const undo = find("undo");
   if (undo) knob(undo, {
     label: "After “good night”", min: 5, max: 60, step: 5, value: s.undo_seconds, format: (v) => [String(v), "seconds"],
-    note: "Time to take it back", change: (v) => save({ undo_seconds: v }),
+    note: "Time to say “stop”", change: (v) => save({ undo_seconds: v }),
   });
-  const duck = $("#k-duck", root) || root.querySelector("[data-k=duck]");
+  const duck = find("duck");
   if (duck) knob(duck, {
     label: "Volume while asking", min: 10, max: 100, step: 5, value: Math.round(s.duck_volume * 100), format: (v) => [String(v), "%"],
     note: "So the microphone hears you", change: (v) => save({ duck_volume: v / 100 }),
   });
-  const note = $("#smart-note");
-  if (note) {
-    note.textContent = learned.minutes
-      ? `You usually fall asleep about ${learned.minutes} minutes in, going by your last ${learned.nights} nights. The first check goes there: half the time you'll still be awake to answer it, half the time you'll already be asleep, and each night sharpens the estimate.`
-      : `Drowse learns once it has ${learned.needed || 3} nights where you fell asleep; ${learned.nights || 0} so far. Until then it uses the dial below.`;
-  }
+}
+
+// --- how quickly to catch you ---
+const CATCH = [
+  ["fast", "Fast", "Aims to shut down within about 5 minutes of you falling asleep. Asks every 5 to 10 minutes when you seem drowsy."],
+  ["balanced", "Balanced", "Aims to shut down within about 10 minutes of you falling asleep, and asks more often only when you seem drowsy."],
+  ["gentle", "Gentle", "Asks the least. It may take up to 20 minutes after you fall asleep."],
+];
+let groups = 0;
+function catchChoices(container) {
+  const name = `catch-${(groups += 1)}`;
+  container.replaceChildren(...CATCH.map(([value, title, text]) => {
+    const input = el("input", { type: "radio", name, value, checked: S.settings.catch === value });
+    input.addEventListener("change", () => { if (input.checked) save({ catch: value }); });
+    return el("label", { class: "choice" }, input, el("b", {}, title), el("span", {}, text));
+  }));
 }
 
 // --- the night-hours ring ---
 function ring(container) {
   const size = 270, c = size / 2, r = 88;
-  const box = svg("svg", { viewBox: `0 0 ${size} ${size}`, role: "group", "aria-label": "On-duty hours" });
+  const box = svg("svg", { viewBox: `0 0 ${size} ${size}`, role: "group", "aria-label": "Sleep mode hours" });
   const point = (mins, radius = r) => { const a = (mins / 1440) * 2 * Math.PI; return [c + radius * Math.sin(a), c - radius * Math.cos(a)]; };
   box.append(svg("circle", { cx: c, cy: c, r, fill: "none", stroke: "var(--line)", "stroke-width": 14 }));
   for (let h = 0; h < 24; h++) {
@@ -209,7 +217,7 @@ function ring(container) {
   const values = { night_start: minutesOf(S.settings.night_start), night_end: minutesOf(S.settings.night_end) };
   const handles = {};
   for (const key of ["night_start", "night_end"]) {
-    const h = svg("circle", { class: "handle", r: 11, tabindex: 0, role: "slider", "aria-label": key === "night_start" ? "On duty from" : "Until" });
+    const h = svg("circle", { class: "handle", r: 11, tabindex: 0, role: "slider", "aria-label": key === "night_start" ? "Sleep mode from" : "Until" });
     handles[key] = h;
     box.append(h);
     const set = (mins) => {
@@ -247,20 +255,106 @@ function ring(container) {
   container.replaceChildren(box);
 }
 
-// --- the sleep chart: one range per night, with the first check as a reference line ---
-function chart(container, points, reference) {
+// --- charts: one series each, amber on the panel, with a table view ---
+function niceStep(raw) {
+  for (const step of [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100]) if (step >= raw) return step;
+  return 100;
+}
+// Beside the pointer, on the left near the right edge, so it never covers what it describes.
+function placeTip(tip, x, y) {
+  tip.hidden = false;
+  const width = tip.offsetWidth, height = tip.offsetHeight;
+  const left = x + 14 + width <= innerWidth - 8 ? x + 14 : x - 14 - width;
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, Math.min(innerHeight - height - 8, y - 20))}px`;
+}
+
+// The chance of falling asleep within 10 minutes, by the clock, with the range Drowse is 80% sure of.
+function curveChart(container, points) {
+  if (!points.length) {
+    container.replaceChildren(el("p", { class: "empty" }, "Nothing learned yet."));
+    return;
+  }
+  const W = 720, H = 240, left = 52, right = 18, top = 12, bottom = 30;
+  const most = Math.max(0.005, ...points.map((p) => p.high)) * 100;
+  const step = niceStep(most / 4), ceiling = Math.ceil(most / step - 1e-9) * step;
+  const x = (i) => left + (i / (points.length - 1)) * (W - left - right);
+  const y = (v) => top + (1 - (v * 100) / ceiling) * (H - top - bottom);
+  const peak = points.reduce((a, b) => (b.chance > a.chance ? b : a));
+  const box = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", tabindex: 0,
+    "aria-label": `Chance of falling asleep within 10 minutes, from ${points[0].clock} to ${points[points.length - 1].clock}. Highest around ${peak.clock}, at ${percent(peak.chance)}. Use the arrow keys to read each time.` });
+  for (let v = 0; v <= ceiling + 1e-9; v += step) {
+    const at = top + (1 - v / ceiling) * (H - top - bottom);
+    box.append(svg("line", { class: "grid", x1: left, x2: W - right, y1: at, y2: at }));
+    const t = svg("text", { class: "axis", x: left - 8, y: at + 4, "text-anchor": "end" });
+    t.textContent = `${step < 1 ? v.toFixed(step < 0.25 ? 1 : 2).replace(/0$/, "") : Math.round(v)}%`;
+    box.append(t);
+  }
+  points.forEach((p, i) => {
+    if (i % 8) return; // every two hours
+    const t = svg("text", { class: "axis", x: x(i), y: H - 8, "text-anchor": "middle" });
+    t.textContent = p.clock;
+    box.append(t);
+  });
+  const upper = points.map((p, i) => `${x(i)},${y(p.high)}`);
+  const lower = points.map((p, i) => `${x(i)},${y(p.low)}`).reverse();
+  box.append(svg("polygon", { class: "band", points: [...upper, ...lower].join(" ") }));
+  box.append(svg("polyline", { class: "line", points: points.map((p, i) => `${x(i)},${y(p.chance)}`).join(" ") }));
+  const cross = svg("line", { class: "cross", y1: top, y2: H - bottom, visibility: "hidden" });
+  const dot = svg("circle", { class: "dot-mark", r: 5, visibility: "hidden" });
+  const hit = svg("rect", { class: "hit", x: left, y: top, width: W - left - right, height: H - top - bottom });
+  box.append(cross, dot, hit);
+  const tip = $("#tip");
+  let at = -1;
+  const focus = (i, clientY) => {
+    at = Math.max(0, Math.min(points.length - 1, i));
+    const p = points[at];
+    for (const [k, v] of [["x1", x(at)], ["x2", x(at)]]) cross.setAttribute(k, v);
+    dot.setAttribute("cx", x(at));
+    dot.setAttribute("cy", y(p.chance));
+    cross.setAttribute("visibility", "visible");
+    dot.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("b", {}, p.clock), `${percent(p.chance)} chance of falling asleep within 10 minutes`,
+      el("div", { class: "soft" }, `Likely between ${percent(p.low)} and ${percent(p.high)}`));
+    const rect = box.getBoundingClientRect();
+    placeTip(tip, rect.left + (x(at) / W) * rect.width, clientY ?? rect.top + rect.height * 0.35);
+  };
+  const hide = () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.hidden = true; };
+  hit.addEventListener("pointermove", (e) => {
+    const rect = box.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * W;
+    focus(Math.round(((sx - left) / (W - left - right)) * (points.length - 1)), e.clientY);
+  });
+  hit.addEventListener("pointerleave", hide);
+  box.addEventListener("blur", hide);
+  box.addEventListener("keydown", (e) => {
+    const move = { ArrowRight: 1, ArrowLeft: -1, PageUp: 4, PageDown: -4, Home: -1e3, End: 1e3 }[e.key];
+    if (move == null) return;
+    e.preventDefault();
+    focus((at < 0 ? 0 : at) + move);
+  });
+  container.replaceChildren(box);
+}
+
+function curveTable(container, points) {
+  container.replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Time"), el("th", {}, "Chance within 10 minutes"), el("th", {}, "Likely range"))),
+    el("tbody", {}, points.filter((_, i) => i % 2 === 0).map((p) => el("tr", {}, el("td", {}, p.clock), el("td", {}, percent(p.chance)), el("td", {}, `${percent(p.low)} – ${percent(p.high)}`))))));
+}
+
+// One range per night, from the last sign you were awake to the missed check, with when you most likely fell asleep.
+function nightsChart(container, points) {
   if (!points.length) {
     container.replaceChildren(el("p", { class: "empty" }, "Nothing yet. Each night you fall asleep adds a line here."));
     return;
   }
-  const W = 720, H = 260, left = 44, right = 120, top = 14, bottom = 30;
-  const most = Math.max(30, reference || 0, ...points.map((p) => p.to));
-  const ceiling = Math.ceil(most / 15) * 15;
+  const W = 720, H = 260, left = 44, right = 18, top = 14, bottom = 30;
+  const most = Math.max(30, ...points.map((p) => p.to));
+  const step = most <= 60 ? 15 : most <= 150 ? 30 : 60, ceiling = Math.ceil(most / step) * step;
   const y = (m) => top + (1 - m / ceiling) * (H - top - bottom);
   const slot = (W - left - right) / points.length;
   const x = (i) => left + slot * (i + 0.5);
-  const box = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `When you fell asleep on ${points.length} nights` });
-  const step = ceiling <= 60 ? 15 : ceiling <= 150 ? 30 : 60;
+  const box = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `When you fell asleep on ${points.length} ${points.length === 1 ? "night" : "nights"}, in minutes after you started watching` });
   for (let m = 0; m <= ceiling; m += step) {
     box.append(svg("line", { class: "grid", x1: left, x2: W - right, y1: y(m), y2: y(m) }));
     const t = svg("text", { class: "axis", x: left - 8, y: y(m) + 4, "text-anchor": "end" });
@@ -275,93 +369,140 @@ function chart(container, points, reference) {
       box.append(t);
     }
   });
-  if (reference) {
-    box.append(svg("line", { class: "ref", x1: left, x2: W - right, y1: y(reference), y2: y(reference) }));
-    const t = svg("text", { class: "ref-label", x: W - right + 8, y: y(reference) + 4 });
-    t.textContent = `First check: ${reference} min`;
-    box.append(t);
-  }
   const tip = $("#tip");
   points.forEach((p, i) => {
     box.append(svg("line", { class: "range", x1: x(i), x2: x(i), y1: y(p.from), y2: y(p.to) }));
-    const hit = svg("rect", { class: "hit", x: x(i) - Math.max(8, slot / 2), width: Math.max(16, slot), y: top, height: H - top - bottom, tabindex: 0, "aria-label": `${dayLabel(p.date)}: asleep between ${Math.round(p.from)} and ${Math.round(p.to)} minutes in` });
-    const mid = svg("circle", { class: "mid", cx: x(i), cy: y(p.middle), r: 4.5 });
+    const words = `${dayLabel(p.date)}: awake ${Math.round(p.from)} minutes in, missed the check at ${Math.round(p.to)}${p.onset != null ? `, most likely asleep at ${Math.round(p.onset)}` : ""}${p.nap ? ", after a nap" : ""}`;
+    const hit = svg("rect", { class: "hit", x: x(i) - Math.max(8, slot / 2), width: Math.max(16, slot), y: top, height: H - top - bottom, tabindex: 0, "aria-label": words });
+    const mark = p.onset != null ? svg("circle", { class: `mid${p.nap ? " nap" : ""}`, cx: x(i), cy: y(p.onset), r: 4.5 }) : null;
     const show = (event) => {
-      tip.replaceChildren(el("b", {}, dayLabel(p.date)), `Asleep between ${Math.round(p.from)} and ${Math.round(p.to)} minutes in`, p.show ? el("div", { class: "soft" }, p.show) : null);
-      tip.hidden = false;
+      tip.replaceChildren(el("b", {}, dayLabel(p.date)),
+        el("div", {}, `Last sign you were awake: ${Math.round(p.from)} min in`),
+        el("div", {}, `Missed the check: ${Math.round(p.to)} min in`),
+        p.onset != null ? el("div", {}, `Most likely asleep: ${Math.round(p.onset)} min in`) : null,
+        p.nap ? el("div", { class: "soft" }, "After a nap") : null,
+        p.show ? el("div", { class: "soft" }, p.show) : null);
       const rect = event.target.getBoundingClientRect();
-      tip.style.left = `${Math.min(innerWidth - 270, rect.left + rect.width / 2 + 12)}px`;
-      tip.style.top = `${event.clientY ? event.clientY - 20 : rect.top + 40}px`;
+      placeTip(tip, rect.left + rect.width / 2, event.clientY || rect.top + 40);
     };
     hit.addEventListener("pointermove", show);
     hit.addEventListener("focus", show);
     hit.addEventListener("pointerleave", () => (tip.hidden = true));
     hit.addEventListener("blur", () => (tip.hidden = true));
-    box.append(hit, mid);
+    box.append(hit);
+    if (mark) box.append(mark);
   });
   container.replaceChildren(box);
 }
 
-function table(container, points) {
+function nightsTable(container, points) {
+  const minutes = (m) => (m == null ? "–" : `${Math.round(m)} min`);
   container.replaceChildren(el("table", {},
-    el("thead", {}, el("tr", {}, el("th", {}, "Night"), el("th", {}, "Last awake"), el("th", {}, "Asleep by"), el("th", {}, "Watching"))),
-    el("tbody", {}, points.map((p) => el("tr", {}, el("td", {}, dayLabel(p.date)), el("td", {}, `${Math.round(p.from)} min`), el("td", {}, `${Math.round(p.to)} min`), el("td", {}, p.show || ""))))));
+    el("thead", {}, el("tr", {}, ...["Night", "Last awake", "Missed check", "Likely asleep", "Watching"].map((h) => el("th", {}, h)))),
+    el("tbody", {}, points.map((p) => el("tr", {}, el("td", {}, dayLabel(p.date) + (p.nap ? " (after a nap)" : "")),
+      el("td", {}, minutes(p.from)), el("td", {}, minutes(p.to)), el("td", {}, minutes(p.onset)), el("td", {}, p.show || ""))))));
 }
 
 const REASONS = {
   no_answer: "You didn’t answer", said_no: "You said good night", asked: "You asked to shut down",
   after_episode: "The episode ended", no_microphone: "No microphone was working",
 };
+const ASLEEP = ["no_answer", "no_microphone"];
 
 function nightItem(n) {
-  const asleep = n.reason === "no_answer" && n.awake && n.asked ? `Fell asleep between ${clockTime(n.awake)} and ${clockTime(n.asked)}` : REASONS[n.reason] || "";
+  let asleep = REASONS[n.reason] || "";
+  if (ASLEEP.includes(n.reason) && n.onset) asleep = `Fell asleep around ${clockTime(n.onset)}`;
+  else if (n.reason === "no_answer" && n.awake && n.asked) asleep = `Fell asleep between ${clockTime(n.awake)} and ${clockTime(n.asked)}`;
   const what = [n.show, n.episode].filter(Boolean).join(", ") + (n.position != null ? `, at ${position(n.position)}` : "");
   return el("li", {}, el("div", {}, dayLabel(n.shutdown)), el("div", {}, asleep,
     what ? el("small", {}, what) : null,
-    el("small", {}, `${n.practice ? "Practice: the PC stayed on" : "PC off"} at ${clockTime(n.shutdown)}. Answered ${n.answered} ${n.answered === 1 ? "check" : "checks"}.`)));
+    el("small", {}, `${n.nap ? "After a nap. " : ""}${n.practice ? "Practice: the PC stayed on" : "PC off"} at ${clockTime(n.shutdown)}. Answered ${n.answered} ${n.answered === 1 ? "check" : "checks"}.`)));
 }
 
 // --- pages ---
 let switching = false; // while the switch is on its way to the app
+const ON_DUTY = ["watching", "checking", "undo", "blind"];
+
+function tonightLede() {
+  const s = S.settings, sites = s.youtube ? "Netflix or YouTube" : "Netflix";
+  if (L.state === "checking") return L.hearing ? "It’s asking right now: say “yes”." : "It’s asking right now. Voice recognition isn’t ready, so press any key or move the mouse.";
+  if (L.state === "undo") return L.hearing ? "It’s about to shut the PC down. Say “stop” to cancel." : "It’s about to shut the PC down. Press any key to cancel.";
+  if (L.active) {
+    const until = when(L.ends);
+    if (ON_DUTY.includes(L.state)) return `It’s watching over you until ${until}. If you fall asleep, it shuts the PC down and remembers where you were.`;
+    return `${L.tonight === "on" ? "On for tonight" : "On"}, until ${until}. Play something on ${sites} and it starts watching over you.`;
+  }
+  const say = s.voice_switch ? " Say “sleep mode on” while something plays to switch it on." : "";
+  if (L.tonight === "off") return `Off for tonight: watch with no limits until ${when(L.until)}. After that it follows its hours again.${say}`;
+  if (s.scheduled) return `It switches on by itself at ${when(L.starts)}, until ${s.night_end}. Switch it on now to have it right away, for tonight.`;
+  return `Off. It works only on nights you switch it on, until ${s.night_end} the next morning.${say}`;
+}
+
 function renderTonight() {
-  const s = S.settings, night = inNight(s);
-  const hours = s.night_start === s.night_end ? "at any time" : `from ${s.night_start} to ${s.night_end}`;
-  const sites = s.youtube ? "Netflix or YouTube" : "Netflix";
-  const eyebrow = L.enabled && s.practice ? "Practice mode is on: the PC won’t shut down" : "";
-  const title = L.enabled ? "Sleep mode is on" : "Sleep mode is off";
-  let lede;
-  if (L.state === "checking") lede = "It’s asking right now. Say yes, or press any key.";
-  else if (L.state === "undo") lede = "It’s about to shut the PC down. Say stop, or press any key, to cancel.";
-  else if (!L.enabled) lede = "Watch with no limits: it won’t ask, listen or shut the PC down until you switch it on again.";
-  else if (L.skipping) lede = `You asked it to stop for tonight. It starts again after ${s.night_end}.`;
-  else if (L.state === "watching" || L.state === "blind") lede = `It’s watching over you now, until ${s.night_end}. If you fall asleep, it shuts the PC down.`;
-  else if (!night) lede = `It will work tonight, ${hours}, while ${sites} plays. There’s nothing else you need to do.`;
-  else lede = `It’s working now, ${hours}. Play something on ${sites} and it starts counting.`;
-  $("#t-eyebrow").textContent = eyebrow;
-  $("#t-title").textContent = title;
-  $("#t-lede").textContent = lede;
-  $("#t-next").textContent = L.next_check != null ? duration(L.next_check) : "–";
-  $("#t-next-note").textContent = L.next_check != null ? "if you don’t touch anything" : `First check ${S.first} min after you press play${S.settings.smart_first && S.learned?.minutes ? ", learned" : ""}`;
+  const s = S.settings;
+  $("#t-eyebrow").textContent = L.active && s.practice ? "Practice mode is on: the PC won’t shut down"
+    : L.for_switch ? "Listening only for “sleep mode on”" : "";
+  $("#t-title").textContent = L.active ? "Sleep mode is on" : "Sleep mode is off";
+  $("#t-lede").textContent = tonightLede();
+  const onDuty = ON_DUTY.includes(L.state);
+  if (L.state === "checking") {
+    $("#t-next").textContent = "Now";
+    $("#t-next-note").textContent = L.hearing ? "Say “yes”" : "Press any key";
+  } else {
+    $("#t-next").textContent = L.next_check != null ? duration(L.next_check) : "–";
+    $("#t-next-note").textContent = L.next_check != null ? "if nothing changes; using the PC puts it off"
+      : onDuty ? "after this episode" : `Sooner when you seem drowsy, never more than ${s.longest_gap_min} minutes apart`;
+  }
+  $("#t-chance").textContent = L.asleep_chance != null ? percent(L.asleep_chance) : "–";
+  $("#t-chance-note").textContent = L.asleep_chance != null
+    ? (L.listening && L.hearing ? "From the time, your past nights and sounds in the room" : "From the time and your past nights")
+    : "While something plays in sleep mode";
   $("#t-playing").textContent = L.playing?.show || "Nothing";
   $("#t-episode").textContent = L.playing?.episode || "";
   const last = S.history[S.history.length - 1];
   if (last) {
-    $("#t-last").textContent = last.reason === "no_answer" && last.asked ? `Asleep by ${clockTime(last.asked)}` : REASONS[last.reason] || "";
+    $("#t-last").textContent = ASLEEP.includes(last.reason) && last.onset ? `Asleep around ${clockTime(last.onset)}`
+      : last.reason === "no_answer" && last.asked ? `Asleep by ${clockTime(last.asked)}` : REASONS[last.reason] || "";
     $("#t-last-note").textContent = [last.show, last.episode].filter(Boolean).join(", ");
   }
-  $("#t-resume").hidden = !(L.enabled && L.skipping);
-  if (!switching) $("#power").checked = L.enabled;
-  $("#t-power").classList.toggle("on", L.enabled);
+  if (!switching) $("#power").checked = Boolean(L.active);
+  $("#t-power").classList.toggle("on", Boolean(L.active));
+}
+
+function times(v) {
+  if (v >= 1.15) return `about ${v.toFixed(v >= 10 ? 0 : 1)} times as likely`;
+  if (v <= 0.87) return `about ${(1 / v).toFixed(1 / v >= 10 ? 0 : 1)} times less likely`;
+  return "about as likely as usual";
+}
+
+function facts(list, x) {
+  const items = [];
+  if (x.learned) {
+    items.push(`While awake, you use the mouse or keyboard about ${x.touches_per_hour} times an hour.`);
+    items.push({
+      clearly: "Sounds in the room tell clearly whether you’re asleep.",
+      somewhat: "Sounds in the room tell it somewhat whether you’re asleep.",
+      hardly: "Sounds in the room hardly tell whether you’re asleep yet, so it relies more on asking.",
+    }[x.room_tells]);
+    items.push(x.after_nap_sure ? `After a nap, falling asleep is ${times(x.after_nap)}.` : "It isn’t sure yet how naps change things for you.");
+    if (x.weekend >= 1.15 || x.weekend <= 0.87) items.push(`On Friday and Saturday nights, falling asleep is ${times(x.weekend)}.`);
+    items.push(`After a slow, quiet or mumbled “yes”, falling asleep soon is ${times(x.drowsy_answer)}.`);
+  }
+  list.replaceChildren(...items.filter(Boolean).map((t) => el("li", {}, t)));
+  list.hidden = !items.length;
 }
 
 function renderSleep() {
-  const learned = S.learned || { points: [] };
-  const reference = S.settings.smart_first && learned.minutes ? learned.minutes : null;
-  $("#s-lede").textContent = learned.minutes
-    ? `Usually about ${learned.minutes} minutes after you start watching, going by ${learned.nights} nights.`
-    : `After ${learned.needed || 3} nights Drowse knows your rhythm and times the first check to match.`;
-  chart($("#s-chart"), learned.points || [], reference);
-  table($("#s-table"), learned.points || []);
+  const view = S.sleep || { curve: [], explain: {}, nights: [] };
+  const x = view.explain || {};
+  $("#s-lede").textContent = x.learned
+    ? `Learned from ${x.sessions} ${x.sessions === 1 ? "session" : "sessions"}, ${x.nights} of them ending with you asleep. It learns a little more after every one.`
+    : "Drowse starts from what’s typical: most people grow sleepier as the night goes on, and stay awake longer after a nap. Every session teaches it your own rhythm.";
+  curveChart($("#c-chart"), view.curve || []);
+  curveTable($("#c-table"), view.curve || []);
+  facts($("#s-facts"), x);
+  nightsChart($("#s-chart"), view.nights || []);
+  nightsTable($("#s-table"), view.nights || []);
   const items = [...S.history].reverse().map(nightItem);
   $("#s-nights").replaceChildren(...(items.length ? items : [el("li", { class: "empty" }, "No nights yet.")]));
 }
@@ -451,7 +592,8 @@ function banner() {
 
 const KIND_TEXT = {
   awake: "counts as awake", asleep: "means good night", snooze: "asks again later", after_episode: "waits for the episode to end",
-  stop_tonight: "stops for tonight", shutdown_now: "shuts down", cancel: "cancels a countdown", unclear: "wasn’t clear, so you’d get an extra minute",
+  stop_tonight: "switches sleep mode off for tonight", shutdown_now: "shuts down", cancel: "cancels a countdown", unclear: "wasn’t clear, so you’d get an extra minute",
+  sleep_on: "switches sleep mode on", sleep_off: "switches sleep mode off for tonight",
 };
 async function micList(select) {
   try {
@@ -506,13 +648,12 @@ function bindSettings(root = document) {
     input.dataset.bound = "1";
     input.addEventListener("change", () => {
       save({ [key]: input.type === "checkbox" ? input.checked : input.value });
-      if (key === "smart_first") setTimeout(() => knobs(document), 600);
     });
   }
 }
 
 function renderSettings() {
-  $("#st-folder").textContent = `${S.history.length} nights, kept in ${S.folder}. Sound is never saved.`;
+  $("#st-folder").textContent = `${S.history.length} nights, and what Drowse learned from them, kept in ${S.folder}. Sound and words are never saved.`;
 }
 
 // --- moving around ---
@@ -523,15 +664,18 @@ function show(page) {
   for (const link of document.querySelectorAll(".side a")) link.toggleAttribute("aria-current", link.dataset.page === page);
   for (const link of document.querySelectorAll(".side a")) if (link.dataset.page === page) link.setAttribute("aria-current", "page");
   if (page === "browsers") loadBrowsers();
-  if (page === "timing") knobs(document);
+  if (page === "tonight") ring($("#ring"));
+  if (page === "timing") { catchChoices($("#catch")); knobs(document); }
   if (page === "sleep") renderSleep();
-  if (page === "settings") { ring($("#ring")); renderSettings(); }
+  if (page === "settings") renderSettings();
   document.title = `Drowse · ${page[0].toUpperCase()}${page.slice(1)}`;
 }
 
 function sideState() {
-  const on = L.enabled && ["watching", "checking", "undo", "blind"].includes(L.state);
-  $("#side-state").replaceChildren(el("span", { class: `dot${on ? " on" : ""}` }), !L.enabled ? "Off" : on ? "On, watching now" : L.skipping ? "On, but not tonight" : "On");
+  const watching = L.active && ON_DUTY.includes(L.state);
+  $("#side-state").replaceChildren(el("span", { class: `dot${L.active ? " on" : ""}` }),
+    watching ? "On, watching now" : L.active ? `On until ${clockTime(L.ends)}` : L.tonight === "off" ? "Off for tonight"
+      : S?.settings.scheduled ? `Off until ${clockTime(L.starts)}` : "Off");
 }
 
 async function refresh() {
@@ -586,9 +730,10 @@ function welcome() {
       return [el("h1", {}, "Check that it hears you"), el("p", { class: "lede" }, "Press the button and say “yes”, the way you would from bed."), card];
     },
     () => {
-      const grid = el("div", { class: "knobs" }, el("div", { class: "knob-wrap", "data-k": "first" }), el("div", { class: "knob-wrap", "data-k": "interval" }), el("div", { class: "knob-wrap", "data-k": "answer" }));
-      setTimeout(() => knobs(grid));
-      return [el("h1", {}, "When should it ask?"), el("p", { class: "lede" }, "Once it has seen three of your nights, Drowse times the first check by itself. You can change all of this later."), grid];
+      const choices = el("div", { class: "choices", role: "radiogroup", "aria-label": "How quickly to catch you" });
+      setTimeout(() => catchChoices(choices));
+      return [el("h1", {}, "How quickly should it catch you?"),
+        el("p", { class: "lede" }, "Drowse asks only when you may have dozed off, and learns your nights as it goes. You can change this later, under Timing."), choices];
     },
   ];
   let at = 0;
@@ -615,21 +760,22 @@ function welcome() {
 (async () => {
   if (!(await refresh())) return;
   $("#t-trial").onclick = async () => { await post("/api/trial"); toast("The check appears on the screen showing your browser"); };
-  $("#t-resume").onclick = async () => { await post("/api/tonight"); setTimeout(tick, 300); };
   $("#power").onchange = async (e) => {
     switching = true;
-    L.enabled = e.target.checked;
+    L.active = e.target.checked;
     renderTonight();
     try { await post("/api/switch", { on: e.target.checked }); }
     catch { toast("That didn’t work. Try again."); }
     switching = false;
     await tick();
   };
-  $("#s-table-toggle").onclick = (e) => {
-    const t = $("#s-table"), c = $("#s-chart");
-    t.hidden = !t.hidden; c.hidden = !t.hidden;
-    e.target.textContent = t.hidden ? "Show as a table" : "Show as a chart";
-  };
+  for (const [toggle, table, chart] of [["#s-table-toggle", "#s-table", "#s-chart"], ["#c-table-toggle", "#c-table", "#c-chart"]]) {
+    $(toggle).onclick = (e) => {
+      const t = $(table), c = $(chart);
+      t.hidden = !t.hidden; c.hidden = !t.hidden;
+      e.target.textContent = t.hidden ? "Show as a table" : "Show as a chart";
+    };
+  }
   const twoStep = (button, label, action) => {
     let armed = 0;
     button.onclick = async () => {

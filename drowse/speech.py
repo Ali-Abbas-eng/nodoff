@@ -66,8 +66,8 @@ class Transcriber:
         )  # fmt: skip
         self.text(np.zeros(16000, np.float32))  # the first run is slow
 
-    def text(self, audio: np.ndarray) -> tuple[str, bool]:
-        """What was said, and whether Whisper was confident about it."""
+    def text(self, audio: np.ndarray) -> tuple[str, bool, float]:
+        """What was said, whether Whisper was confident about it, and how clear it was (log-probability)."""
         padded = np.pad(audio, 4000)
         segments, _ = self.model.transcribe(
             padded, language="en", beam_size=5, condition_on_previous_text=False,
@@ -76,27 +76,38 @@ class Transcriber:
         segments = list(segments)
         said = " ".join(s.text.strip() for s in segments).strip()
         sure = bool(segments) and all(s.avg_logprob > -0.9 and s.no_speech_prob < 0.6 for s in segments)
-        return said, sure
+        clarity = min((s.avg_logprob for s in segments), default=-2.0)
+        return said, sure, float(clarity)
 
 
-def understand(transcriber, utterance) -> tuple[intents.Intent | None, str]:
-    """The intent behind an utterance, or None if it was noise or came from the show."""
-    said, sure = transcriber.text(utterance.mic)
+def loudness(audio: np.ndarray) -> float:
+    """dB below full scale."""
+    rms = float(np.sqrt(np.mean(np.square(audio)))) if len(audio) else 0.0
+    return round(20 * np.log10(max(rms, 1e-5)), 1)
+
+
+def understand(transcriber, utterance) -> tuple[intents.Intent | None, str, dict]:
+    """The intent behind an utterance, or None if it was noise or came from the show.
+
+    Also how it was said, for telling a drowsy answer from an alert one: loudness and clarity.
+    """
+    said, sure, clarity = transcriber.text(utterance.mic)
+    info = {"level": loudness(utterance.mic), "confidence": round(clarity, 3), "seconds": round(len(utterance.mic) / 16000, 2)}
     intent = intents.parse(said)
     if intent is None:
-        return None, said
+        return None, said, info
     if not sure:
         intent = intents.Intent(intents.UNCLEAR)
     if len(utterance.playing) and float(np.abs(utterance.playing).max()) > 0.003:
-        playing, _ = transcriber.text(utterance.playing)
+        playing, _, _ = transcriber.text(utterance.playing)
         # The microphone also hears the show. Judge only the words the show did not say.
         mine = intents.own_words(said, playing)
         intent = intents.parse(mine)
         if intent is None:
-            return None, said
+            return None, said, info
         if intent.kind == intents.UNCLEAR and (not sure or intents.normalise(playing)):
-            return None, said  # remains of the show, not a mumbled answer
-    return intent, said
+            return None, said, info  # remains of the show, not a mumbled answer
+    return intent, said, info
 
 
 def _work(jobs, results) -> None:
@@ -163,10 +174,10 @@ class Ears:
             if kind == "ready":
                 self.ready, self.failed = True, ""
             elif kind == "intent":
-                intent, said = value
+                intent, said, info = value
                 if intent:
                     log.info("understood: %s", intent.kind)  # the words are never logged
-                self.on_intent(intent, said)
+                self.on_intent(intent, said, info)
             elif kind == "failed":
                 log.error("speech recognition: %s", value)
                 self.ready, self.failed = False, value

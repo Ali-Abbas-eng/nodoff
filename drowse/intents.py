@@ -7,6 +7,7 @@ from difflib import SequenceMatcher
 AWAKE, ASLEEP, SNOOZE, AFTER_EPISODE, STOP_TONIGHT, SHUTDOWN_NOW, CANCEL, UNCLEAR = (
     "awake", "asleep", "snooze", "after_episode", "stop_tonight", "shutdown_now", "cancel", "unclear",
 )  # fmt: skip
+SLEEP_ON, SLEEP_OFF = "sleep_on", "sleep_off"  # the switch, for tonight
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,15 @@ _UNITS = (
 _TENS = {word: 10 * n for n, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
 _NUMBERS = {word: n for n, word in enumerate(_UNITS)} | _TENS
 
+# "Switch off sleep mode" must not read as "switch off" (the PC), so these come first.
+_SLEEP_OFF = re.compile(
+    r"\bsleep mode (is )?(off|of)\b|\b(turn|switch|put|shut) off (the )?sleep mode\b"
+    r"|\b(stop|end|disable|deactivate|cancel|no) (the )?sleep mode\b|\bno limits\b"
+)
+_SLEEP_ON = re.compile(
+    r"\bsleep mode (is )?on\b|\b(turn|switch|put) on (the )?sleep mode\b|\b(turn|switch|put) (the )?sleep mode on\b"
+    r"|\b(start|enable|activate|begin) (the )?sleep mode\b"
+)
 _AFTER_EPISODE = re.compile(
     r"\b(after|end of|finish)\b.*\b(this|the|that)? ?(episode|one|show|movie|film)\b"
 )
@@ -89,6 +99,10 @@ def parse(text: str) -> Intent | None:
     said = normalise(text)
     if not said or said in HALLUCINATIONS:
         return None
+    if _SLEEP_OFF.search(said):
+        return Intent(SLEEP_OFF)
+    if _SLEEP_ON.search(said):
+        return Intent(SLEEP_ON)
     if minutes := _minutes(said):
         return Intent(SNOOZE, minutes)
     if _STOP_TONIGHT.search(said):

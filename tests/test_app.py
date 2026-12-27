@@ -54,19 +54,25 @@ def test_only_the_settings_page_may_change_settings(port):
 
 def test_settings_survive_a_restart_and_bad_values_do_not_stick(tmp_path):
     store = Store(tmp_path)
-    store.save_settings({"interval_min": 15, "night_start": "22:30"})
+    store.save_settings({"longest_gap_min": 30, "night_start": "22:30", "catch": "fast"})
     with pytest.raises(ValueError):
-        store.save_settings({"interval_min": 10, "bar_seconds": 0})
+        store.save_settings({"longest_gap_min": 60, "bar_seconds": 0})
     with pytest.raises(ValueError):
         store.save_settings({"night_end": "25:00"})
-    assert (Store(tmp_path).settings.interval_min, Store(tmp_path).settings.night_start) == (15, "22:30")
+    with pytest.raises(ValueError):
+        store.save_settings({"catch": "sometimes"})
+    with pytest.raises(ValueError):
+        store.save_settings({"tonight": "maybe"})
+    again = Store(tmp_path).settings
+    assert (again.longest_gap_min, again.night_start, again.catch) == (30, "22:30", "fast")
 
 
 def test_damaged_files_do_not_stop_the_app(tmp_path):
-    (tmp_path / "settings.json").write_text('{"interval_min": "soon", "bar_seconds": 60}')
+    (tmp_path / "settings.json").write_text('{"longest_gap_min": "soon", "bar_seconds": 60, "tonight_until": "Tuesday"}')
     (tmp_path / "history.json").write_text("{half")
     store = Store(tmp_path)
-    assert (store.settings.interval_min, store.settings.bar_seconds, store.history) == (20, 60, [])
+    assert (store.settings.longest_gap_min, store.settings.bar_seconds, store.history) == (45, 60, [])
+    assert store.settings.tonight_until == ""
 
 
 def test_bookmarks(tmp_path):
@@ -84,7 +90,27 @@ def test_netflix_buttons_can_be_switched_off(tmp_path):
         settings.update({"skip_intro": "yes"})
 
 
-def test_the_switch_is_remembered(tmp_path):
-    assert not Store(tmp_path).knows_switch
-    Store(tmp_path).save_settings({"enabled": False})
-    assert Store(tmp_path).knows_switch and Store(tmp_path).settings.enabled is False
+def test_the_switch_for_tonight_is_remembered(tmp_path):
+    Store(tmp_path).save_settings({"tonight": "off", "tonight_until": "2026-12-28T08:00:00"})
+    settings = Store(tmp_path).settings
+    assert (settings.tonight, settings.tonight_until) == ("off", "2026-12-28T08:00:00")
+
+
+def test_old_settings_from_nodoff_are_ignored(tmp_path):
+    (tmp_path / "settings.json").write_text('{"enabled": false, "first_check_min": 30, "interval_min": 20, "smart_first": true}')
+    settings = Store(tmp_path).settings
+    assert settings.scheduled and settings.tonight == ""
+
+
+def test_nights_for_the_chart():
+    from drowse.app import nights
+
+    history = [
+        {"reason": "no_answer", "started": "2026-12-20T23:00:00", "awake": "2026-12-20T23:30:00",
+         "asked": "2026-12-20T23:50:00", "shutdown": "2026-12-20T23:52:00", "onset": "2026-12-20T23:41:00", "nap": True},
+        {"reason": "said_no", "started": "2026-12-21T23:00:00", "shutdown": "2026-12-21T23:20:00"},
+        {"reason": "no_answer", "started": "2026-12-22T23:00:00"},
+    ]  # fmt: skip
+    found = nights(history)
+    assert len(found) == 1
+    assert (found[0]["from"], found[0]["to"], found[0]["onset"], found[0]["nap"]) == (30.0, 50.0, 41.0, True)

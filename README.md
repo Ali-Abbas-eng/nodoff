@@ -87,7 +87,7 @@ The microphone is on only while Drowse is on duty. Sound stays in memory for a f
 | [audio.py](drowse/audio.py) | Picks the microphone and captures what the PC is playing |
 | [speech.py](drowse/speech.py), [intents.py](drowse/intents.py) | Turn speech into an answer |
 | [overlay.py](drowse/overlay.py) | Draws the strip |
-| [learn.py](drowse/learn.py) | Learns when you usually fall asleep |
+| [sleep.py](drowse/sleep.py), [diary.py](drowse/diary.py) | Learn when you tend to fall asleep, and keep the numbers it learns from |
 | [browsers.py](drowse/browsers.py) | Finds browsers and whether the extension is in them |
 | [ui/](drowse/ui) | The Drowse window |
 

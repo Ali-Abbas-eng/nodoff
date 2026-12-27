@@ -223,7 +223,7 @@ function createTray() {
     const state = await read("/api/live");
     return Menu.buildFromTemplate([
       { label: "Open Drowse", click: () => { win?.show(); win?.focus(); } },
-      { label: "Sleep mode", type: "checkbox", checked: Boolean(state?.enabled), click: (item) => ask("/api/switch", { on: item.checked }, SERVICE) },
+      { label: "Sleep mode tonight", type: "checkbox", checked: Boolean(state?.active), click: (item) => ask("/api/switch", { on: item.checked }, SERVICE) },
       { label: "Show me a practice check", click: () => ask("/api/trial", {}, SERVICE) },
       { type: "separator" },
       { label: "Quit Drowse", click: () => app.quit() },

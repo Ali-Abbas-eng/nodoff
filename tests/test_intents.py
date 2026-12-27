@@ -15,6 +15,9 @@ from drowse.intents import is_echo, parse
         ("Shut down now", "shutdown_now"), ("turn off the computer", "shutdown_now"), ("Shutdown", "shutdown_now"),
         ("Stop", "cancel"), ("No, wait", "cancel"), ("cancel that", "cancel"),
         ("purple elephants", "unclear"),
+        ("Sleep mode off", "sleep_off"), ("switch off sleep mode", "sleep_off"), ("turn sleep mode off", "sleep_off"),
+        ("No limits tonight", "sleep_off"), ("Sleep mode on.", "sleep_on"), ("Start sleep mode", "sleep_on"),
+        ("turn on sleep mode please", "sleep_on"), ("switch off the computer", "shutdown_now"),
     ],
 )  # fmt: skip
 def test_meaning(text, kind):

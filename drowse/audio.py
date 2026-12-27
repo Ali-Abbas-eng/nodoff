@@ -6,6 +6,7 @@ What the PC played is later transcribed too, so words that came from the show ar
 """
 
 import logging
+import math
 import re
 import threading
 import time
@@ -140,6 +141,73 @@ def level(samples: np.ndarray) -> float:
     return float(np.sqrt(np.mean(samples.astype(np.float32) ** 2))) if len(samples) else 0.0
 
 
+@dataclass
+class Room:
+    activity: float  # share of the minute with sound in the room, apart from the show
+    breath: float  # strength of a slow regular rhythm (breathing, snoring), 0 to 1
+
+
+def periodicity(envelope: np.ndarray, rate: float = 10.0) -> float:
+    """How strongly a loudness curve repeats every 2 to 6 seconds, as breathing and snoring do."""
+    if len(envelope) < 30 * rate:
+        return 0.0
+    x = envelope - envelope.mean()
+    if x.std() < 2.0:
+        return 0.0  # nothing but silence
+    ac = np.correlate(x, x, "full")[len(x) - 1 :]
+    ac /= ac[0]
+    return float(max(0.0, ac[int(2 * rate) : int(6 * rate) + 1].max()))
+
+
+class RoomMeter:
+    """Sounds in the room apart from the show, as two numbers a minute. The sound itself is not kept.
+
+    The microphone also hears the speakers. How much of the show leaks in is estimated from loud
+    moments of the show; what remains is the room: you moving, talking, breathing or snoring.
+    """
+
+    BLOCK = 10  # frames (10 ms each) per point of the loudness curve
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.leak = 0.0
+        self.ratios: deque[float] = deque(maxlen=3000)
+        self.lows: deque[float] = deque(maxlen=300)  # quietest moments of the last 30 s
+        self.curve: deque[float] = deque(maxlen=600)  # the last minute, at 10 points a second
+        self.block: list[float] = []
+        self.floor = 30.0
+        self.frames = self.active = 0
+
+    def add(self, mic: np.ndarray, show: np.ndarray) -> None:
+        m, s = level(mic), level(show)
+        if s > 100:
+            self.ratios.append(m / s)
+        rest = math.sqrt(max(0.0, m * m - (self.leak * s) ** 2))
+        self.block.append(rest)
+        with self.lock:
+            self.frames += 1
+            if rest > max(3 * self.floor, 60, 0.5 * self.leak * s):  # louder than the noise and the show's leak
+                self.active += 1
+        if len(self.block) == self.BLOCK:
+            with self.lock:
+                self.curve.append(float(np.mean(self.block)))
+                self.lows.append(min(self.block))
+            self.block = []
+            if len(self.lows) % 10 == 0:
+                self.floor = max(5.0, float(np.percentile(self.lows, 20)))
+                if len(self.ratios) >= 50:
+                    self.leak = float(np.percentile(self.ratios, 30))
+
+    def take(self) -> Room | None:
+        """The minute since the last call, or None if too little of it was heard."""
+        with self.lock:
+            frames, active, curve = self.frames, self.active, np.array(self.curve)
+            self.frames = self.active = 0
+        if frames < 3000:  # under 30 seconds
+            return None
+        return Room(round(active / frames, 4), round(periodicity(curve), 3))
+
+
 class Segmenter:
     """Cuts a running recording into things that were said."""
 
@@ -190,6 +258,7 @@ class Listener:
         self._heard_at = 0.0
         self._refresh = threading.Event()
         self._wake = threading.Event()
+        self.room = RoomMeter()
         threading.Thread(target=self._run, daemon=True, name="listener").start()
 
     @property
@@ -206,6 +275,11 @@ class Listener:
     def refresh(self) -> None:
         """Look again for the best device: a headset may have been put on or taken off."""
         self._refresh.set()
+
+    def take_minute(self) -> Room | None:
+        """Sounds in the room since the last call; None when the microphone isn't working."""
+        room = self.room.take()
+        return room if self.ok else None
 
     def _run(self) -> None:
         while True:
@@ -286,6 +360,7 @@ class Listener:
                 loop.frames.popleft()  # the two devices' clocks drift apart
             raw = mic.frames.popleft()
             out = loop.frames.popleft() if loop and loop.frames else silence
+            self.room.add(raw, out)
             clean.append(raw)
             playing.append(out)
             self._heard_at = now

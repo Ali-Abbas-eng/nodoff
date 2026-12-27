@@ -11,8 +11,8 @@
 <div id="app" class="app" hidden>
   <nav class="side" aria-label="Sections">
     <div class="brand"><img src="/ui/moon.svg" alt="" width="26" height="26"><span>Drowse</span></div>
-    <a href="#tonight" data-page="tonight"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>Tonight</a>
-    <a href="#sleep" data-page="sleep"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Sleep</a>
+    <a href="#tonight" data-page="tonight"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>Sleep mode</a>
+    <a href="#sleep" data-page="sleep"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Your nights</a>
     <a href="#timing" data-page="timing"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Timing</a>
     <a href="#browsers" data-page="browsers"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/></svg>Browsers</a>
     <a href="#microphone" data-page="microphone"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Microphone</a>
@@ -31,26 +31,44 @@
       </label>
       <div class="cards">
         <div class="card"><h3>Next check</h3><p class="big" id="t-next">–</p><p class="soft" id="t-next-note"></p></div>
+        <div class="card"><h3>Chance you’re asleep</h3><p class="big" id="t-chance">–</p><p class="soft" id="t-chance-note"></p></div>
         <div class="card"><h3>Playing</h3><p class="big small" id="t-playing">Nothing</p><p class="soft" id="t-episode"></p></div>
         <div class="card"><h3>Last night</h3><p class="big small" id="t-last">No nights yet</p><p class="soft" id="t-last-note"></p></div>
       </div>
+      <div class="card night">
+        <div class="list">
+          <h3>Hours</h3>
+          <label class="switch"><input type="checkbox" data-setting="scheduled"><span></span>Switch on by itself during these hours<small>Off: only on nights you switch it on yourself</small></label>
+          <p class="soft">Drag the two handles. The switch above, or saying “sleep mode off” or “sleep mode on” while something plays, changes tonight only.</p>
+        </div>
+        <div id="ring" class="ring"></div>
+      </div>
       <div class="actions">
         <button class="primary" id="t-trial" type="button">Show me a practice check</button>
-        <button id="t-resume" type="button" hidden>Ask tonight after all</button>
       </div>
     </section>
 
     <section id="sleep" class="page">
-      <h1>When you fall asleep</h1>
+      <h1>Your nights</h1>
       <p class="lede" id="s-lede"></p>
       <div class="card chart-card">
         <div class="chart-head">
+          <h3>When you tend to fall asleep</h3>
+          <button id="c-table-toggle" type="button" class="link" aria-controls="c-table">Show as a table</button>
+        </div>
+        <div id="c-chart" class="chart"></div>
+        <div id="c-table" hidden></div>
+        <p class="soft note">The chance of falling asleep within the next 10 minutes, by the clock, an hour into watching. The shaded band is the range Drowse is 80% sure of: it narrows as it gets to know you.</p>
+      </div>
+      <ul class="facts" id="s-facts"></ul>
+      <div class="card chart-card">
+        <div class="chart-head">
           <h3>Minutes after you started watching</h3>
-          <button id="s-table-toggle" type="button" class="link">Show as a table</button>
+          <button id="s-table-toggle" type="button" class="link" aria-controls="s-table">Show as a table</button>
         </div>
         <div id="s-chart" class="chart"></div>
         <div id="s-table" hidden></div>
-        <p class="soft note">Each line runs from the last time you answered or touched the PC to the check you missed. You fell asleep somewhere along it.</p>
+        <p class="soft note">Each line runs from the last sign you were awake to the check you missed. The dot is when you most likely fell asleep; that’s where the show resumes. A hollow dot is a night after a nap.</p>
       </div>
       <h2>Every night</h2>
       <ol id="s-nights" class="nights"></ol>
@@ -59,14 +77,13 @@
 
     <section id="timing" class="page">
       <h1>Timing</h1>
-      <p class="lede">Turn a dial by dragging, scrolling, or with the arrow keys.</p>
-      <div class="card smart">
-        <label class="switch"><input type="checkbox" id="smart_first" data-setting="smart_first"><span></span>Learn when to ask first</label>
-        <p class="soft" id="smart-note"></p>
-      </div>
+      <p class="lede">Drowse asks when it thinks you may have dozed off, going by the time, your past nights, sounds in the room and how you answered last time. While you seem wide awake, it leaves you alone.</p>
+      <h3 id="catch-label">How quickly should it catch you?</h3>
+      <div class="choices" id="catch" role="radiogroup" aria-labelledby="catch-label"></div>
+      <h2>Limits</h2>
+      <p class="soft">Turn a dial by dragging, scrolling, or with the arrow keys.</p>
       <div class="knobs">
-        <div class="knob-wrap" id="k-first"></div>
-        <div class="knob-wrap" id="k-interval"></div>
+        <div class="knob-wrap" id="k-longest"></div>
         <div class="knob-wrap" id="k-answer"></div>
         <div class="knob-wrap" id="k-undo"></div>
         <div class="knob-wrap" id="k-duck"></div>
@@ -97,10 +114,6 @@
 
     <section id="settings" class="page">
       <h1>Settings</h1>
-      <div class="card night">
-        <div><h3>On duty</h3><p class="soft">Drowse only checks during these hours, while something plays. Drag the two handles.</p></div>
-        <div id="ring" class="ring"></div>
-      </div>
       <div class="card list">
         <h3>Keep Netflix going</h3>
         <label class="switch"><input type="checkbox" data-setting="still_here"><span></span>Answer Netflix’s “Are you still watching?”<small>Drowse still asks you itself while it’s on duty</small></label>
@@ -109,7 +122,8 @@
       </div>
       <div class="card list">
         <label class="switch"><input type="checkbox" data-setting="practice"><span></span>Practice mode<small>Do everything except shut down</small></label>
-        <label class="switch"><input type="checkbox" data-setting="fade"><span></span>Fade the volume as you drift off<small>After 10 minutes without a sign of life, slowly down to a third</small></label>
+        <label class="switch"><input type="checkbox" data-setting="voice_switch"><span></span>Listen for “sleep mode on” while it’s off<small>Only while something plays. It listens for nothing else, and keeps no sound</small></label>
+        <label class="switch"><input type="checkbox" data-setting="fade"><span></span>Fade the volume as you drift off<small>The surer it is that you’re asleep, the quieter, down to a third</small></label>
         <label class="switch"><input type="checkbox" data-setting="youtube"><span></span>Also watch over YouTube</label>
         <label class="field">If no microphone works at check time
           <select data-setting="no_mic">

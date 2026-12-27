@@ -4,6 +4,7 @@ import json
 import os
 import threading
 from dataclasses import asdict, dataclass, fields
+from datetime import datetime
 from pathlib import Path
 
 HOME = Path(os.environ.get("DROWSE_HOME") or Path(os.environ.get("LOCALAPPDATA", ".")) / "Drowse")
@@ -13,11 +14,18 @@ PORT = int(os.environ.get("DROWSE_PORT", "47615"))
 FLOW = ("still_here", "skip_intro", "next_episode")  # Netflix buttons to press for the user
 
 
+CATCH = ("fast", "balanced", "gentle")  # how quickly to catch sleep; see sleep.rule
+
+
 @dataclass
 class Settings:
-    enabled: bool = True  # the on/off switch
-    first_check_min: int = 30
-    interval_min: int = 20
+    # When sleep mode is on: during these hours, unless switched for tonight (`tonight` until `tonight_until`).
+    scheduled: bool = True  # False: only on the nights it is switched on
+    tonight: str = ""  # "", "on" or "off"
+    tonight_until: str = ""  # ISO time the switch for tonight runs out
+    catch: str = "balanced"
+    longest_gap_min: int = 45  # never longer than this without a sign that you are awake
+    voice_switch: bool = True  # listen for "sleep mode on" while it is off and something plays
     bar_seconds: int = 120
     night_start: str = "21:00"
     night_end: str = "06:00"
@@ -29,7 +37,6 @@ class Settings:
     # "auto" prefers a headset that is switched on. Otherwise part of a device name.
     microphone: str = "auto"
     practice: bool = False
-    smart_first: bool = True  # learn the first check from past nights
     fade: bool = False  # lower the volume slowly once you seem to be asleep
     youtube: bool = True
     still_here: bool = True
@@ -37,8 +44,7 @@ class Settings:
     next_episode: bool = True
 
     LIMITS = {
-        "first_check_min": (1, 240),
-        "interval_min": (1, 240),
+        "longest_gap_min": (10, 180),
         "bar_seconds": (15, 600),
         "undo_seconds": (5, 60),
         "duck_volume": (0.1, 1.0),
@@ -64,7 +70,16 @@ class Settings:
             elif name == "no_mic":
                 if value not in ("shutdown", "check", "skip"):
                     raise ValueError("no_mic must be shutdown, check or skip")
-            elif name in ("enabled", "practice", "smart_first", "fade", "youtube", *FLOW):
+            elif name == "catch":
+                if value not in CATCH:
+                    raise ValueError("catch must be fast, balanced or gentle")
+            elif name == "tonight":
+                if value not in ("", "on", "off"):
+                    raise ValueError("tonight must be on, off or empty")
+            elif name == "tonight_until":
+                if value:
+                    parse_time(value)
+            elif name in ("scheduled", "voice_switch", "practice", "fade", "youtube", *FLOW):
                 if not isinstance(value, bool):
                     raise ValueError(f"{name} must be true or false")
             elif not isinstance(value, str) or len(value) > 200:
@@ -84,6 +99,14 @@ def parse_clock(text: str) -> int:
     if not (0 <= hours < 24 and 0 <= minutes < 60):
         raise ValueError(f"not a time: {text!r}")
     return hours * 60 + minutes
+
+
+def parse_time(text: str) -> datetime:
+    """An ISO date and time, as saved by Drowse."""
+    try:
+        return datetime.fromisoformat(str(text))
+    except ValueError:
+        raise ValueError(f"not a date and time: {text!r}") from None
 
 
 def write_json(path: Path, data) -> None:
@@ -112,7 +135,6 @@ class Store:
         self.lock = threading.RLock()
         self.settings = Settings()
         saved = read_json(home / "settings.json", {})
-        self.knows_switch = isinstance(saved, dict) and "enabled" in saved
         for name, value in saved.items() if isinstance(saved, dict) else ():
             try:
                 self.settings.update({name: value})
@@ -148,3 +170,4 @@ class Store:
         with self.lock:
             self.history.clear()
             write_json(self.home / "history.json", self.history)
+            (self.home / "sleep-model.json").unlink(missing_ok=True)

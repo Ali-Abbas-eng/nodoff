@@ -36,7 +36,7 @@ main { padding: 44px 48px 80px; max-width: 980px; width: 100%; }
 .banner { background: var(--amber-deep); border: 1px solid #6b4d2a; color: var(--text); border-radius: 10px; padding: 12px 16px; margin-bottom: 26px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .banner.bad { background: #3a1f1c; border-color: #7a3a33; }
 
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 14px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
 .cards .card { margin: 0; }
 .big { font: 600 30px/1.15 "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
@@ -79,10 +79,18 @@ select { font: inherit; color: var(--text); background: var(--raise); border: 1p
 .knob.locked .value { stroke: var(--amber); opacity: .6; }
 .knob-label { font-weight: 600; margin-top: 8px; }
 .knob-note { font-size: 13px; color: var(--soft); min-height: 2.6em; margin: 2px 6px 0; }
-.smart .switch { font-weight: 600; }
-.smart p { margin: 6px 0 0 58px; }
+.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 8px 0 6px; }
+.choice { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; cursor: pointer; position: relative; }
+.choice:hover { border-color: var(--faint); }
+.choice input { position: absolute; opacity: 0; }
+.choice b { display: block; font-size: 16px; margin-bottom: 4px; }
+.choice span { display: block; color: var(--soft); font-size: 13.5px; }
+.choice:has(input:checked) { border-color: var(--amber); background: var(--amber-deep); }
+.choice:has(input:checked) b { color: var(--amber); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 .night { display: grid; grid-template-columns: 1fr 270px; gap: 20px; align-items: center; }
+.night .list h3 { margin: 0; }
 .ring svg { width: 270px; height: 270px; display: block; touch-action: none; }
 .ring .handle { fill: var(--text); stroke: var(--panel); stroke-width: 3; cursor: grab; }
 .ring .handle:focus-visible { outline: none; stroke: var(--amber); }
@@ -93,11 +101,18 @@ select { font: inherit; color: var(--text); background: var(--raise); border: 1p
 .chart .grid { stroke: var(--grid); stroke-width: 1; }
 .chart .axis { fill: var(--faint); font-size: 11px; }
 .chart .range { stroke: var(--amber); stroke-width: 2; stroke-linecap: round; opacity: .55; }
-.chart .mid { fill: var(--amber); stroke: var(--panel); stroke-width: 2; }
-.chart .ref { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
-.chart .ref-label { fill: var(--soft); font-size: 12px; }
+.chart .mid { fill: var(--amber); stroke: var(--panel); stroke-width: 2; pointer-events: none; }
+.chart .mid.nap { fill: var(--panel); stroke: var(--amber); }
 .chart .hit { fill: transparent; cursor: default; }
 .chart .hit:hover + .mid, .chart .hit:focus + .mid { r: 6; }
+.chart .band { fill: var(--amber); opacity: .16; }
+.chart .line { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .cross { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.chart .dot-mark { fill: var(--amber); stroke: var(--panel); stroke-width: 2; pointer-events: none; }
+.chart svg[tabindex]:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; border-radius: 4px; }
+.facts { list-style: none; padding: 0; margin: 0 0 18px; display: grid; gap: 8px; }
+.facts li { padding-left: 18px; position: relative; max-width: 70ch; }
+.facts li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
 .empty { color: var(--soft); padding: 34px 0; text-align: center; }
 .note { font-size: 13px; margin-top: 8px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -142,13 +157,14 @@ th { color: var(--soft); font-weight: 600; }
 .steps li.done { border-color: var(--amber); color: var(--soft); }
 .steps li.now { border-color: var(--amber); color: var(--amber); }
 .welcome .knobs { grid-template-columns: repeat(3, 1fr); }
+.welcome .choices { grid-template-columns: 1fr; }
 
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; }
   .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; }
   .brand, .side-foot { display: none; }
   main { padding: 28px 20px 60px; }
-  .cards, .night { grid-template-columns: 1fr; }
+  .cards, .night, .choices { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
