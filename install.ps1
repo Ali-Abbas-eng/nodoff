@@ -121,9 +121,16 @@
     try {
         New-Item -ItemType Directory $temp | Out-Null
         $env:DROWSE_HOME = $base  # where the speech model goes
+        Step '1/7  Downloading Drowse'
+        if (Test-Path $source -PathType Leaf) { Copy-Item $source "$temp\drowse.zip" }
+        else { Get-File $source "$temp\drowse.zip" }
+        Expand-Download "$temp\drowse.zip" "$temp\x"
+        $new = Get-ChildItem "$temp\x" -Recurse -Filter pyproject.toml | Select-Object -First 1 -Expand DirectoryName
+        if (-not $new) { throw 'The download does not contain Drowse.' }
         Stop-Running $base
         if ($hasNodoff) {
-            Step 'Replacing Nodoff: your settings and history come along'
+            # Only now that Drowse has downloaded: a failed download must leave Nodoff as it was.
+            Write-Host '     Replacing Nodoff: your settings and history come along'
             Stop-Running $nodoff
             foreach ($name in 'settings.json', 'history.json', 'bookmarks.json', 'welcomed') {
                 $from = Join-Path $nodoff $name
@@ -138,26 +145,10 @@
             if (-not $trial) {
                 foreach ($link in "$startup\Nodoff.lnk", "$programs\Nodoff.lnk") { Remove-Item $link -ErrorAction SilentlyContinue }
             }
-            Remove-Link "$nodoff\app\extension"
-            # A file a browser still holds can stay behind; it must not stop the install.
-            Remove-Item $nodoff -Recurse -Force -ErrorAction SilentlyContinue
         }
-
-        Step '1/7  Downloading Drowse'
-        if (Test-Path $source -PathType Leaf) { Copy-Item $source "$temp\drowse.zip" }
-        else { Get-File $source "$temp\drowse.zip" }
-        Expand-Download "$temp\drowse.zip" "$temp\x"
-        $new = Get-ChildItem "$temp\x" -Recurse -Filter pyproject.toml | Select-Object -First 1 -Expand DirectoryName
-        if (-not $new) { throw 'The download does not contain Drowse.' }
         New-Item -ItemType Directory -Force $app | Out-Null
         Get-ChildItem $app -Force | Remove-Item -Recurse -Force
         Get-ChildItem $new -Force | Copy-Item -Destination $app -Recurse -Force
-        if ($hasNodoff -and -not (Test-Path "$nodoff\app\extension")) {
-            # A browser that loaded Nodoff's extension from Nodoff's folder still finds it there:
-            # the folder now leads to Drowse's extension, which has the same id.
-            New-Item -ItemType Directory -Force "$nodoff\app" | Out-Null
-            New-Item -ItemType Junction -Path "$nodoff\app\extension" -Target "$app\extension" | Out-Null
-        }
 
         Step '2/7  Getting Python, just for Drowse'
         $old = Join-Path $base 'python'  # an unsigned build, used by the first version
@@ -241,6 +232,19 @@
             Expand-Download $zip "$bin\ollama"
             Set-Marker 'ollama' $ollamaVersion
             Remove-Download $zip
+        }
+
+        if ($hasNodoff) {
+            # Last, once Drowse is complete, what is left of Nodoff goes. A file a browser still holds
+            # can stay behind; that must not stop the install.
+            Remove-Link "$nodoff\app\extension"
+            Remove-Item $nodoff -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path "$nodoff\app\extension")) {
+                # A browser that loaded Nodoff's extension from Nodoff's folder still finds it there:
+                # the folder now leads to Drowse's extension, which has the same id.
+                New-Item -ItemType Directory -Force "$nodoff\app" | Out-Null
+                New-Item -ItemType Junction -Path "$nodoff\app\extension" -Target "$app\extension" | Out-Null
+            }
         }
     }
     finally {
