@@ -31,5 +31,7 @@ contextBridge.exposeInMainWorld("drowse", {
   youtubeUnfinished: () => ipcRenderer.invoke("youtube-unfinished"),
   netflixHistory: (fresh) => ipcRenderer.invoke("netflix-history", fresh),
   onGo: (callback) => ipcRenderer.on("go", (_e, page) => callback(page)),
+  takeOpen: () => ipcRenderer.invoke("take-open"),
+  onWatch: (callback) => ipcRenderer.on("watch", (_e, site, url) => callback(site, url)),
   onFullScreen: (callback) => ipcRenderer.on("full-screen", (_e, on) => callback(on)),
 });

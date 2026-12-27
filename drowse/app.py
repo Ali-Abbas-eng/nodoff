@@ -13,7 +13,7 @@ import uuid
 from dataclasses import asdict
 from datetime import datetime, timedelta
 
-from . import browsers, sleep, windows
+from . import browsers, native, sleep, windows
 from . import engine as e
 from .audio import Listener, microphones
 from .config import FLOW, HOME, PORT, Store, read_json, write_json
@@ -69,6 +69,8 @@ class App:
         self.listener = Listener(self.ears.hear, lambda: self.store.settings.microphone)
         self.server = serve(self, port)
         threading.Thread(target=self.learn, args=(True,), daemon=True, name="learn").start()
+        if native.should_register():
+            threading.Thread(target=self.register_host, daemon=True, name="host").start()
 
     # --- plumbing ---
 
@@ -118,6 +120,14 @@ class App:
             except (KeyError, TypeError, ValueError):
                 log.warning("the saved sleep model doesn't fit; starting from scratch")
         return sleep.Model()
+
+    @staticmethod
+    def register_host() -> None:
+        """So the extension's "switch to the app?" can start Drowse."""
+        try:
+            native.register()
+        except Exception:
+            log.exception("could not tell the browsers about Drowse")
 
     def learn(self, starting: bool = False) -> None:
         """Fit the model to every session so far. Runs in a thread of its own."""

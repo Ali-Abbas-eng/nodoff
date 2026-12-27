@@ -82,7 +82,8 @@ The microphone is on only while Drowse is on duty. Sound stays in memory for a f
 
 | Part | Job |
 | --- | --- |
-| [extension/](extension) | Reads what Netflix is playing, seeks, and lowers the volume during a check |
+| [extension/](extension) | Reads what Netflix is playing, seeks, lowers the volume during a check, and offers to switch to the app |
+| [native.py](drowse/native.py) | Lets the extension open the app: the browser starts it only when you choose to switch |
 | [engine.py](drowse/engine.py) | Decides when to ask and when to shut down |
 | [audio.py](drowse/audio.py) | Picks the microphone and captures what the PC is playing |
 | [speech.py](drowse/speech.py), [intents.py](drowse/intents.py) | Turn speech into an answer |

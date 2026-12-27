@@ -164,6 +164,8 @@ $("#yt-search").onsubmit = (event) => {
   if (q) watch("youtube", `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
 };
 window.drowse.onGo((page) => { location.hash = `#${page}`; go(page); loadNetflix(true); });
+// A browser tab switched to the app: the same page goes on here.
+window.drowse.onWatch((site, url) => watch(site, url));
 // "#netflix-playing": the Netflix view is on screen; the sidebar still shows where you are.
 addEventListener("hashchange", () => { if (!location.hash.endsWith("-playing")) go(location.hash.slice(1)); });
 new ResizeObserver(sendBounds).observe($("#stage"));
@@ -172,6 +174,8 @@ new ResizeObserver(sendBounds).observe($("#stage"));
 addEventListener("DOMContentLoaded", async () => {
   SERVICE = await window.drowse.serviceUrl();
   await go(location.hash.slice(1) || "overview");
+  const opened = await window.drowse.takeOpen();
+  if (opened) watch(opened.site, opened.url);
   refresh();
   setInterval(refresh, 3000);
 });

@@ -321,11 +321,36 @@ ipcMain.handle("netflix-history", async (_e, fresh) => {
   return saved && !fresh ? { ...saved, refreshing: true } : reading;
 });
 
-app.on("second-instance", () => {
+// Opened from a browser tab ("switch to the app?"): carry on with the same page here.
+let pendingOpen = null;
+let uiReady = false;
+function siteFrom(argv) {
+  const arg = (argv ?? []).find((a) => typeof a === "string" && a.startsWith("--open="));
+  if (!arg) return null;
+  try {
+    const url = new URL(arg.slice("--open=".length));
+    const site = { "www.netflix.com": "netflix", "www.youtube.com": "youtube" }[url.hostname];
+    return url.protocol === "https:" && site && !url.username && !url.password ? { site, url: url.href } : null;
+  } catch {
+    return null;
+  }
+}
+function openSite(target) {
+  if (!target) return;
+  if (uiReady && win && !win.isDestroyed()) win.webContents.send("watch", target.site, target.url);
+  else pendingOpen = target;
+}
+ipcMain.handle("take-open", () => { uiReady = true; const target = pendingOpen; pendingOpen = null; return target; });
+openSite(siteFrom(process.argv));
+
+app.on("second-instance", (_event, argv) => {
   if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  if (!process.env.DROWSE_TEST) { // tests run it unseen
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+  openSite(siteFrom(argv));
 });
 
 app.on("before-quit", () => { quitting = true; if (fetcher) fetcher.quitting = true; drive.stop(); ai.stop(); vpn.stop(); });
@@ -350,8 +375,15 @@ app.whenReady().then(async () => {
     onLibraryChanged: async () => { lastLibrary = await drive.library().catch(() => lastLibrary); },
   });
   if (!process.env.DROWSE_NO_SERVICE) startService();
+  // How to start Drowse, for the browsers' "switch to the app?" (drowse/native.py reads it).
+  try {
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(path.join(DATA, "launch.json"), JSON.stringify({ exe: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }, null, 2));
+  } catch (error) {
+    console.error("launch.json", error.message);
+  }
   createWindow();
-  createTray();
+  if (!process.env.DROWSE_TEST) createTray();
   // Netflix's protected video needs the Widevine module, which arrives on first start.
   components.whenReady().catch((error) => console.error("widevine", error.message));
 });

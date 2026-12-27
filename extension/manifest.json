@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Drowse for Netflix",
-  "version": "1.3.0",
-  "description": "Keeps Netflix going, tells the Drowse app on this computer what is playing, and takes you back to where you fell asleep.",
+  "version": "1.4.0",
+  "description": "Keeps Netflix going, tells the Drowse app on this computer what is playing, takes you back to where you fell asleep, and offers to switch to the app.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyFQfotA/QevjO924Kiq+GQE3SxeqUNaxCUZ37rZhguFSjSG/TvdDb6zGd2VyoKtjqRfdycsKDPWmgpaH1Pa1kCJLZFoXOHYoRhpi8L185CnowygA4WbyeCLjz4aRwD45x/+dZcEgLMDdlPna2ZLSjfNZKKJgHVPgzhfBmavamMPm8YirsnvUziyVDtQ5mmdxUEpsp+5nai6eL6VIqQdIzPDeEvxGhjSsBdb2Pj/Dh4g/peHTEdJ4usRrXm9dLLTbecUONUt2RkjlkPJYnlEHPsxKYHwLh2jRaRpjZvqZQJvDge3LWMJTUzhKVk5nJKVeAEKj0Sp48J4Qs4swcIH3ZQIDAQAB",
   "minimum_chrome_version": "116",
   "icons": {
@@ -47,9 +47,20 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.netflix.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "offer.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "permissions": [
+    "nativeMessaging",
     "scripting",
     "storage"
   ]
