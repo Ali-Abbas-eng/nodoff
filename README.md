@@ -54,7 +54,7 @@ Your Proton sign-in, the VPN file and the TMDB key are kept only on this PC, enc
 
 ### Netflix
 
-Netflix only plays in apps whose Widevine module is signed. castLabs signs Drowse's copy of Chromium for free once you have an account with their EVS service. In PowerShell:
+Netflix only plays in apps whose Widevine module is signed. castLabs signs Drowse's copy of Chromium for free once you have an account with their EVS service. castLabs' own instructions are written for Linux and macOS. On Windows, once Drowse is installed, paste this into PowerShell:
 
 ```powershell
 $drowse = "$env:LOCALAPPDATA\Drowse"
