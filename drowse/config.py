@@ -135,6 +135,8 @@ class Store:
         self.lock = threading.RLock()
         self.settings = Settings()
         saved = read_json(home / "settings.json", {})
+        if isinstance(saved, dict) and saved.get("enabled") is False and "scheduled" not in saved:
+            saved["scheduled"] = False  # switched off in Nodoff: only on nights it's switched on
         for name, value in saved.items() if isinstance(saved, dict) else ():
             try:
                 self.settings.update({name: value})

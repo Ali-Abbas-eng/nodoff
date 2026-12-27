@@ -210,6 +210,11 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, "preload-ui.js"), contextIsolation: true, sandbox: true, spellcheck: false },
   });
   win.removeMenu();
+  // Pinned to the taskbar, it starts Drowse, not a bare Electron.
+  win.setAppDetails({
+    appId: "Drowse", relaunchDisplayName: "Drowse", appIconPath: path.join(ROOT, "drowse", "drowse.ico"),
+    relaunchCommand: [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()])].map((part) => `"${part}"`).join(" "),
+  });
   win.loadURL(`${APP_ORIGIN}/index.html`);
   win.on("resize", place);
   win.on("close", () => { quitting = true; });

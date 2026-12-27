@@ -6,7 +6,11 @@ const path = require("node:path");
 const { VIDEO } = require("./drive");
 
 const ARCHIVE = /\.(zip|7z|rar|tar|gz|tgz|xz|txz|bz2|tbz2?|zst|tzst|lz|lzma|iso|cab|arj|wim|cpio|z|001|part0*1\.rar)$/i;
-const SEVEN = [process.env.DROWSE_7Z, "C:\\Program Files\\7-Zip\\7z.exe", "C:\\Program Files (x86)\\7-Zip\\7z.exe"].filter(Boolean);
+const SEVEN = [
+  process.env.DROWSE_7Z,
+  path.join(process.env.DROWSE_HOME || path.join(process.env.LOCALAPPDATA || ".", "Drowse"), "bin", "7-Zip", "7z.exe"), // the installer's own copy
+  "C:\\Program Files\\7-Zip\\7z.exe", "C:\\Program Files (x86)\\7-Zip\\7z.exe",
+].filter(Boolean);
 
 function sevenZip() {
   return SEVEN.find((p) => fs.existsSync(p)) ?? null;

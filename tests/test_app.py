@@ -96,10 +96,12 @@ def test_the_switch_for_tonight_is_remembered(tmp_path):
     assert (settings.tonight, settings.tonight_until) == ("off", "2026-12-28T08:00:00")
 
 
-def test_old_settings_from_nodoff_are_ignored(tmp_path):
-    (tmp_path / "settings.json").write_text('{"enabled": false, "first_check_min": 30, "interval_min": 20, "smart_first": true}')
+def test_settings_from_nodoff_carry_over(tmp_path):
+    (tmp_path / "settings.json").write_text('{"enabled": true, "first_check_min": 30, "interval_min": 20, "smart_first": true, "night_start": "20:00", "duck_volume": 0.45}')
     settings = Store(tmp_path).settings
-    assert settings.scheduled and settings.tonight == ""
+    assert (settings.scheduled, settings.tonight, settings.night_start, settings.duck_volume) == (True, "", "20:00", 0.45)
+    (tmp_path / "settings.json").write_text('{"enabled": false, "night_start": "20:00"}')
+    assert Store(tmp_path).settings.scheduled is False  # Nodoff was switched off: only when switched on
 
 
 def test_nights_for_the_chart():
