@@ -6,7 +6,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VIDEO = /\.(mp4|m4v|mkv|webm|mov|avi|wmv|mpg|mpeg|ts|m2ts|ogv)$/i;
+const VIDEO = /\.(mp4|m4v|mkv|webm|mov|avi|wmv|mpg|mpeg|ts|m2ts|ogv|m3u8)$/i;
 const TABS = { Movies: "movie", "TV Shows": "show", Other: "other" };
 const REMOTE = process.env.DROWSE_TEST_REMOTE || "proton"; // tests point this at a plain folder
 
@@ -118,7 +118,19 @@ class Drive {
   // Everything in Library, grouped as one entry per film, show or loose video.
   async library() {
     const { list = [] } = await this.rc("operations/list", { fs: `${REMOTE}:`, remote: "Library", opt: { recurse: true, filesOnly: false } });
-    const files = list.filter((f) => !f.IsDir);
+    let files = list.filter((f) => !f.IsDir);
+    // A downloaded stream is "Name.m3u8" with its files beside it ("Name.ts", "Name.audio.m3u8"…): only the
+    // playlist counts as the video, and it carries their size.
+    const stems = new Set(files.filter((f) => /\.m3u8$/i.test(f.Path)).map((f) => f.Path.replace(/\.m3u8$/i, "")));
+    const owner = (f) => [...stems].sort((a, b) => a.length - b.length).find((stem) => f.Path !== `${stem}.m3u8` && f.Path.startsWith(`${stem}.`));
+    const sizes = new Map();
+    files = files.filter((f) => {
+      const stem = owner(f);
+      if (!stem) return true;
+      sizes.set(stem, (sizes.get(stem) ?? 0) + f.Size);
+      return false;
+    });
+    for (const f of files) if (sizes.has(f.Path.replace(/\.m3u8$/i, ""))) f.Size += sizes.get(f.Path.replace(/\.m3u8$/i, ""));
     const titles = new Map();
     const sidecars = new Map();
     for (const file of files) {

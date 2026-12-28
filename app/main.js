@@ -10,6 +10,7 @@ const { AI } = require("./ai");
 const { Search } = require("./search");
 const { VPN } = require("./vpn");
 const { Fetcher } = require("./fetcher");
+const { Streams, rewritePlaylist } = require("./streams");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
@@ -47,6 +48,7 @@ const drive = new Drive({ data: DATA, rclone: process.env.DROWSE_RCLONE || path.
 const ai = new AI({ data: DATA });
 const vpn = new VPN({ data: DATA });
 let fetcher = null;
+let streams = null;
 
 // A slip in the background must never put a dialog over what you're watching: it goes to a log instead.
 process.on("uncaughtException", (error) => {
@@ -278,13 +280,21 @@ ipcMain.handle("drive-connect", async (_e, form) => {
 });
 ipcMain.handle("drive-disconnect", () => drive.disconnect());
 ipcMain.handle("drive-library", async () => {
-  try { lastLibrary = await drive.library(); return { ok: true, titles: lastLibrary }; } catch (error) { return { ok: false, error: error.message, titles: [] }; }
+  try { lastLibrary = await readLibrary(); return { ok: true, titles: lastLibrary }; } catch (error) { return { ok: false, error: error.message, titles: [] }; }
 });
-ipcMain.handle("drive-url", (_e, libraryPath) => `${APP_ORIGIN}/media/${encodeURIComponent(libraryPath)}`);
+// Your Drive library, with the streams you saved in the download browser.
+async function readLibrary() {
+  const titles = await drive.library();
+  return streams ? streams.merge(titles) : titles;
+}
+ipcMain.handle("drive-url", (_e, libraryPath) => (String(libraryPath).startsWith("stream/")
+  ? `${APP_ORIGIN}/stream/${encodeURIComponent(libraryPath.slice(7))}/play`
+  : `${APP_ORIGIN}/media/${encodeURIComponent(libraryPath)}`));
+ipcMain.handle("stream-download", (_e, id) => streams?.download(String(id)) ?? false);
 // Search and the local AI
 ipcMain.handle("search", async (_e, query) => {
   try {
-    if (!lastLibrary.length && (await drive.connected().catch(() => ({}))).ready) lastLibrary = await drive.library().catch(() => []);
+    if (!lastLibrary.length && (await drive.connected().catch(() => ({}))).ready) lastLibrary = await readLibrary().catch(() => []);
     return { ok: true, cards: await search.find(query, { library: lastLibrary, netflix: kv["netflix:history"]?.titles ?? [] }) };
   } catch (error) {
     return { ok: false, error: error.message, needsKey: /TMDB key|no TMDB/.test(error.message) };
@@ -304,14 +314,14 @@ ipcMain.handle("ai-pull", () => { ai.pull().catch(() => {}); return ai.status();
 ipcMain.handle("episodes", (_e, tmdb) => search.episodes(tmdb));
 
 // Downloads: the hidden browser behind Proton VPN, and what happens to the file afterwards.
-ipcMain.handle("fetch-start", (_e, card) => {
+ipcMain.handle("fetch-start", (_e, card, page) => {
   const clean = {
     tmdb: Number(card?.tmdb), type: card?.type === "tv" ? "tv" : "movie", title: String(card?.title ?? "").slice(0, 200),
     year: Number(card?.year) || null, overview: String(card?.overview ?? "").slice(0, 2000),
     poster: /^https:\/\//.test(card?.poster ?? "") ? card.poster : null,
   };
   if (!clean.tmdb || !clean.title) throw new Error("Not a title");
-  return fetcher.start(clean);
+  return fetcher.start(clean, /^https?:\/\//.test(page ?? "") ? String(page) : undefined);
 });
 ipcMain.handle("fetch-list", () => fetcher?.list() ?? []);
 ipcMain.handle("fetch-password", (_e, id, value) => fetcher.password(String(id), String(value)));
@@ -387,8 +397,19 @@ app.whenReady().then(async () => {
       // Videos from your Drive, passed through from rclone with their byte ranges, so seeking works.
       await drive.serve();
       const range = request.headers.get("range");
-      return net.fetch(drive.url(decodeURIComponent(pathname.slice(7))), { headers: range ? { range } : {} });
+      const libraryPath = decodeURIComponent(pathname.slice(7));
+      const response = await net.fetch(drive.url(libraryPath), { headers: range ? { range } : {} });
+      if (!/\.m3u8$/i.test(libraryPath) || !response.ok) return response;
+      // A downloaded stream's playlist names its files beside it: send those through here too.
+      const folder = libraryPath.includes("/") ? libraryPath.slice(0, libraryPath.lastIndexOf("/") + 1) : "";
+      const base = `https://library.invalid/${folder.split("/").map(encodeURIComponent).join("/")}`;
+      const text = rewritePlaylist(await response.text(), base, (url) => {
+        const name = decodeURIComponent(new URL(url).pathname.slice(1));
+        return `${APP_ORIGIN}/media/${encodeURIComponent(name)}`;
+      });
+      return new Response(text, { headers: { "content-type": "application/vnd.apple.mpegurl" } });
     }
+    if (pathname.startsWith("/stream/") && streams) return streams.serve(request, decodeURIComponent(pathname.slice(8)));
     const file = path.normalize(path.join(UI, decodeURIComponent(pathname)));
     if (!file.startsWith(UI + path.sep)) return new Response("", { status: 404 });
     return net.fetch(require("node:url").pathToFileURL(file).toString());
@@ -397,8 +418,14 @@ app.whenReady().then(async () => {
   fetcher = new Fetcher({
     data: DATA, drive, vpn, ai, search,
     ui: () => (win && !win.isDestroyed() ? win.webContents : null),
-    onLibraryChanged: async () => { lastLibrary = await drive.library().catch(() => lastLibrary); },
+    onLibraryChanged: async () => { lastLibrary = await readLibrary().catch(() => lastLibrary); },
   });
+  streams = new Streams({
+    data: DATA, fetcher, drive,
+    ui: () => (win && !win.isDestroyed() ? win.webContents : null),
+    onLibraryChanged: async () => { lastLibrary = await readLibrary().catch(() => lastLibrary); },
+  });
+  fetcher.streams = streams;
   if (!process.env.DROWSE_NO_SERVICE) startService();
   // How to start Drowse, for the browsers' "switch to the app?" (drowse/native.py reads it).
   try {

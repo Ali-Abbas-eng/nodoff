@@ -29,6 +29,27 @@ class Fetcher {
     ipcMain.on("fetch-record", (e, step) => this.record(e.sender, step));
   }
 
+  // The download browser, saved streams playing and streams downloading all share one tunnel. It closes
+  // when the last of them lets go.
+  async useVpn(tag) {
+    this.vpnUsers ??= new Set();
+    this.vpnUsers.add(tag);
+    if (this.vpnOn) return;
+    try {
+      this.vpnStarting ??= this.vpn.attach(this.session).then(() => { this.vpnOn = true; }).finally(() => { this.vpnStarting = null; });
+      await this.vpnStarting;
+    } catch (error) {
+      this.vpnUsers.delete(tag);
+      throw error;
+    }
+  }
+
+  releaseVpn(tag) {
+    if (!this.vpnUsers?.delete(tag) || this.vpnUsers.size) return;
+    this.vpn.detach(this.session);
+    this.vpnOn = false;
+  }
+
   saveKv() {
     fs.mkdirSync(path.dirname(this.storeFile), { recursive: true });
     fs.writeFileSync(this.storeFile + ".tmp", safeStorage.encryptString(JSON.stringify(this.kv)));
@@ -42,7 +63,12 @@ class Fetcher {
   update(job, changes) {
     Object.assign(job, changes);
     this.ui()?.send("fetch-update", this.list());
-    if (job.toolbar && !job.toolbar.isDestroyed()) job.toolbar.webContents.send("fetch-state", { phase: job.phase, message: job.message, vpn: job.vpn, title: job.title });
+    if (job.toolbar && !job.toolbar.isDestroyed()) {
+      job.toolbar.webContents.send("fetch-state", {
+        phase: job.phase, message: job.message, vpn: job.vpn, title: job.title,
+        streams: job.streams?.size ?? 0, tv: job.card.type === "tv", guess: job.guess ?? null,
+      });
+    }
   }
 
   jobFor(webContents) {
@@ -66,9 +92,10 @@ class Fetcher {
     return `https://duckduckgo.com/?q=${encodeURIComponent(query)}`;
   }
 
-  async start(card) {
+  // `page`: open that page instead of searching, to find a saved stream again when its address has expired.
+  async start(card, page) {
     const key = `${card.type}:${card.tmdb}`;
-    const existing = [...this.jobs.values()].find((j) => j.key === key && !["done", "failed"].includes(j.phase));
+    const existing = [...this.jobs.values()].find((j) => j.key === key && j.window && !["done", "failed"].includes(j.phase));
     if (existing) {
       if (existing.phase === "browsing" && !existing.window.isDestroyed()) { existing.window.show(); existing.window.focus(); }
       return existing.id;
@@ -76,14 +103,14 @@ class Fetcher {
     const id = crypto.randomUUID();
     const dir = path.join(this.data, "fetch", id);
     fs.mkdirSync(path.join(dir, "steps"), { recursive: true });
-    const job = { id, key, card, dir, title: card.title, phase: "browsing", progress: null, message: "Connecting to Proton VPN…", steps: [], items: new Set(), shots: 0, vpn: "connecting" };
+    const job = { id, key, card, dir, title: card.title, phase: "browsing", progress: null, message: "Connecting to Proton VPN…", steps: [], items: new Set(), shots: 0, vpn: "connecting", streams: new Map() };
     this.jobs.set(id, job);
     this.update(job, {});
     this.openWindow(job);
     try {
-      await this.vpn.attach(this.session);
-      this.update(job, { vpn: `Proton VPN${this.vpn.server() ? `: ${this.vpn.server()}` : ""}`, message: "Find the file and download it. Drowse takes it from there." });
-      job.view.webContents.loadURL(this.startUrl(card));
+      await this.useVpn(`job:${id}`);
+      this.update(job, { vpn: `Proton VPN${this.vpn.server() ? `: ${this.vpn.server()}` : ""}`, message: "Play it here and click Watch in Drowse, or download the file." });
+      job.view.webContents.loadURL(/^https?:\/\//.test(page ?? "") ? page : this.startUrl(card));
     } catch (error) {
       this.update(job, { vpn: "off", message: error.message });
       job.view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<body style="background:#121419;color:#ece8e1;font:16px Segoe UI;padding:40px"><h2>No connection</h2><p>${error.message.replace(/</g, "&lt;")}</p><p>Nothing goes out without Proton VPN.</p></body>`)}`);
@@ -131,6 +158,12 @@ class Fetcher {
     if (what === "forward" && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
     if (what === "reload") wc.reload();
     if (what === "cancel") { job.window.destroy(); this.finish(job, "failed", "Cancelled"); }
+    if (what === "watch") {
+      let episode = {};
+      try { episode = JSON.parse(url || "{}"); } catch {}
+      return this.streams.watch(job, { season: Number(episode.season), episode: Number(episode.episode) })
+        .then(() => ({ ok: true }), (error) => { this.update(job, { message: error.message }); return { ok: false, error: error.message }; });
+    }
     if (what === "go" && url) {
       const target = /^https?:\/\//i.test(url) ? url : /^[\w-]+(\.[\w-]+)+(\/|$)/.test(url) ? `https://${url}` : `https://duckduckgo.com/?q=${encodeURIComponent(url)}`;
       wc.loadURL(target);
@@ -218,7 +251,7 @@ class Fetcher {
     if (job.processing) return;
     job.processing = true;
     if (!job.window.isDestroyed()) job.window.destroy();
-    this.vpn.detach(this.session);
+    this.releaseVpn(`job:${job.id}`);
     try {
       this.update(job, { phase: "unpacking", progress: null, message: "Unpacking…" });
       const site = job.site ?? "unknown";
@@ -249,7 +282,7 @@ class Fetcher {
   }
 
   finish(job, phase, message) {
-    this.vpn.detach(this.session);
+    this.releaseVpn(`job:${job.id}`);
     this.update(job, { phase, message, progress: phase === "done" ? 1 : null });
   }
 

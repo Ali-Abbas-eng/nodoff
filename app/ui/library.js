@@ -51,10 +51,42 @@ async function play(entry, file, at) {
     b.onclick = () => play(entry, f);
     return el("li", {}, b);
   }) : []));
+  streamControls(entry, file);
   video.src = await window.drowse.driveUrl(file.path);
   if (at) video.addEventListener("loadedmetadata", () => { video.currentTime = at; }, { once: true });
   video.play().catch(() => {});
 }
+
+// A saved stream: download it in the background, or find it again when its address has stopped working.
+function streamControls(entry, file, broken = false) {
+  const box = $("#pl-stream");
+  if (!file.stream) { box.hidden = true; return; }
+  const id = file.path.slice(7);
+  const save = el("button", { class: "button", type: "button" }, "Download to your library");
+  save.onclick = async () => {
+    save.disabled = true;
+    save.textContent = (await window.drowse.streamDownload(id)) ? "Downloading in the background…" : "Already downloading";
+  };
+  const again = el("button", { class: "button quiet", type: "button" }, "Find the stream again");
+  again.onclick = () => window.drowse.fetchStart(entry.meta, file.page);
+  const note = el("small", { class: "soft" }, broken
+    ? "This stream stopped working: sites change their addresses. Open its page again and play it, then click Watch in Drowse."
+    : `Streaming from ${file.site || "the site you found it on"}, through Proton VPN. Downloading keeps it for good.`);
+  box.replaceChildren(note, broken ? again : save);
+  box.hidden = false;
+}
+
+$("#pl-video").addEventListener("error", () => {
+  if (playing?.file.stream) streamControls(playing.entry, playing.file, true);
+});
+
+window.drowse.onPlayStream(async (id) => {
+  await loadLibrary();
+  for (const entry of library || []) {
+    const file = entry.files.find((f) => f.path === `stream/${id}`);
+    if (file) { play(entry, file); return; }
+  }
+});
 
 function stopPlayer() {
   const video = $("#pl-video");

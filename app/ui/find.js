@@ -25,9 +25,12 @@ function resultCard(card) {
     b.onclick = onclick;
     return b;
   };
-  if (card.inLibrary) {
+  const entry = card.inLibrary ? (library || []).find((t) => t.key === card.inLibrary) : null;
+  if (entry && entry.files.every((f) => f.stream)) {
+    // Saved from the download browser, not downloaded yet.
+    where.append(el("span", { class: "tag" }, "In your library, streaming"), button("Play", () => play(entry, entry.files[0])), streamDownloadControl(card, entry));
+  } else if (card.inLibrary) {
     where.append(el("span", { class: "tag" }, "In your library"), button("Play", () => {
-      const entry = (library || []).find((t) => t.key === card.inLibrary);
       if (entry) play(entry, entry.files[0]);
     }));
   } else if (card.watchedOnNetflix) {

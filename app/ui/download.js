@@ -1,10 +1,11 @@
-// The Download button on a search card, and what it turns into: a progress bar while the hidden browser
-// downloads and Drowse unpacks and uploads, a password box when an archive needs one, then Play.
+// The Find it button on a search card, and what it turns into: a progress bar while the hidden browser
+// downloads and Drowse unpacks and uploads, a password box when an archive needs one, then Play. The same
+// browser can find a stream instead, which is saved to the library at once and downloaded later on request.
 const fetchJobs = new Map(); // "type:tmdb" -> latest state from the app
 const fetchSeen = new Set(); // finished downloads the library has been reread for
 
 const PHASES = {
-  browsing: "Find the file in the window that opened",
+  browsing: "Play it or download it in the window that opened",
   downloading: "Downloading",
   password: "Needs a password",
   unpacking: "Unpacking",
@@ -17,6 +18,14 @@ const PHASES = {
 function downloadButton(card) {
   const box = el("div", { class: "fetch", "data-fetch-key": `${card.type}:${card.tmdb}` });
   box.card = card;
+  drawFetch(box);
+  return box;
+}
+
+// For a title saved as streams: one button downloads them all, one after the other, in the background.
+function streamDownloadControl(card, entry) {
+  const box = downloadButton(card);
+  box.streams = entry.files.filter((f) => f.stream).map((f) => f.path.slice(7));
   drawFetch(box);
   return box;
 }
@@ -38,7 +47,7 @@ function drawFetch(box) {
 
   if (!job || job.phase === "failed") {
     box.replaceChildren(
-      button(job ? "Try again" : "Download", start),
+      button(job ? "Try again" : box.streams ? "Download to your library" : "Find it", box.streams ? () => box.streams.forEach((id) => window.drowse.streamDownload(id)) : start),
       job ? el("small", { class: "soft fetch-note" }, job.message || PHASES.failed) : "",
     );
     return;

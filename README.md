@@ -74,9 +74,21 @@ $drowse = "$env:LOCALAPPDATA\Drowse"
 
 Drowse presses Netflix's own buttons for you, day or night: "Are you still watching?" (so Drowse is the only one asking), **Skip Intro**, **Skip Recap** and **Next Episode**. Each has its own switch in Settings.
 
-## Downloading what you don't have
+## Finding what you don't have
 
-When something isn't anywhere you can watch it, Search offers **Download**. That opens a small browser that only works through Proton VPN, and stops loading anything if the tunnel drops. Nothing else on the PC goes through the tunnel.
+When something isn't anywhere you can watch it, Search offers **Find it**. That opens a small browser that only works through Proton VPN, and stops loading anything if the tunnel drops. Nothing else on the PC goes through the tunnel. In it you can either stream the film or download a file.
+
+### Streaming it
+
+Find a site that streams it and start it playing. When Drowse sees the video, the toolbar shows **Watch in Drowse**; for a show, check the season and episode it guessed from the page. Click it and the small browser closes. The film then plays in Drowse's own player, with sleep mode, just like Netflix.
+
+From then on it's in your library: search for it, or look in Overview or Library, and it says **In your library, streaming**. It still plays from the site, through the VPN, so it needs the internet. If the site moves it, the player offers **Find the stream again**.
+
+**Download to your library** saves it in the background, with nothing playing: the whole film, then into your Proton Drive Library like any other download. After that it plays from your Library.
+
+Drowse only uses streams that aren't protected. A site that uses DRM or encrypts its stream gets a message saying so, and you can try another site.
+
+### Downloading a file
 
 You find the file and click through to it yourself. Drowse doesn't solve CAPTCHAs or click for you. It notes the steps, so next time it can start you in the right place, but it never records passwords, card numbers, e-mail addresses or any other personal field.
 
@@ -142,6 +154,7 @@ Drowse connects only to the sites you open, Proton (Drive and VPN), TMDB (what y
 | [drive.js](app/drive.js) | Proton Drive through rclone: sign-in, the Library, streaming and uploads |
 | [search.js](app/search.js) | What you mean (local AI), what it is (TMDB), where to watch it |
 | [fetcher.js](app/fetcher.js), [vpn.js](app/vpn.js), [unpack.js](app/unpack.js) | The download browser, its VPN, and unpacking |
+| [streams.js](app/streams.js) | Streams found in the download browser: playing them, and downloading them later |
 | [ai.js](app/ai.js) | The local AI, loaded only while needed |
 | [engine.py](drowse/engine.py) | Decides when to ask and when to shut down |
 | [sleep.py](drowse/sleep.py), [diary.py](drowse/diary.py) | Learn when you tend to fall asleep, and keep the numbers it learns from |

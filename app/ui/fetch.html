@@ -21,6 +21,12 @@
   .vpn.off i { background: var(--bad); }
   .note { color: var(--soft); font-size: 12.5px; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cancel { border-color: var(--line); padding: 0 12px; }
+.watch { display: flex; align-items: center; gap: 6px; }
+.watch[hidden] { display: none; }
+.watch label { color: var(--soft); font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
+.watch input { flex: none; width: 52px; padding: 5px 8px; }
+.watch .go { background: var(--amber); color: #1b1408; font-weight: 600; padding: 0 14px; }
+.watch .go:hover:not(:disabled) { background: #f0b56c; color: #1b1408; }
 </style>
 </head>
 <body>
@@ -30,7 +36,11 @@
   <button id="reload" type="button" title="Reload" aria-label="Reload">&#8635;</button>
   <form id="go"><input id="address" spellcheck="false" autocomplete="off" aria-label="Address or search"></form>
   <span class="vpn" id="vpn"><i></i><span>Connecting…</span></span>
-  <span class="note" id="note"></span>
+  <span class="note" id="note" role="status"></span>
+<span class="watch" id="watch" hidden>
+<span class="watch" id="which" hidden><label>Season <input id="season" type="number" min="1" max="99" inputmode="numeric"></label><label>Episode <input id="episode" type="number" min="1" max="999" inputmode="numeric"></label></span>
+<button class="go" id="watch-go" type="button">Watch in Drowse</button>
+</span>
   <button class="cancel" id="cancel" type="button">Cancel</button>
 </div>
 <script src="fetch.js"></script>
